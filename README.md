@@ -6,7 +6,9 @@
   </picture>
 </p>
 
-<h1 align="center">Gnoril</h1>
+<p align="center">
+  <img src="assets/gnoril-demo.gif" alt="Gnoril Demo" width="100%" />
+</p>
 
 <p align="center">
   <strong>An AI-native EPUB &amp; PDF desktop reader.</strong><br />
@@ -18,12 +20,6 @@
   <a href="https://gnoril.com">Website</a> •
   <a href="https://github.com/gnoril/gnoril-web">Self-Hosted Web Version</a>
 </p>
-
-<p align="center">
-  <img src="assets/gnoril-demo.gif" alt="Gnoril Demo" width="100%" />
-</p>
-
----
 
 ## Why Gnoril?
 
@@ -48,8 +44,6 @@ Grab the latest installer for your OS from [**Releases**](https://github.com/gno
 1. Open Gnoril and drop in any `.epub` or `.pdf`.
 2. Gnoril indexes the book locally on your machine (first run downloads a small ~33 MB embedding model once).
 3. Open **Settings** to add your OpenAI-compatible API key — or point it at a local Ollama / LM Studio endpoint — and start chatting with your book.
-
----
 
 ## Building from Source
 
