@@ -385,7 +385,7 @@ export function Library() {
                 {/* Logo Area */}
                 <div className={`h-14 flex items-center border-b border-border ${isSidebarCollapsed ? 'justify-center px-0' : 'px-4 gap-3'}`}>
                     <img
-                        src="/i_need_a_very_minimal_naturally_abnormal_spiral_logo__1_-removebg-preview.png"
+                        src="./gnoril.png"
                         alt="Gnoril Logo"
                         className="h-6 w-auto cursor-pointer dark:invert"
                         onClick={toggleSidebar}
