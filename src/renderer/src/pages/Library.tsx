@@ -18,7 +18,6 @@ import {
     FiMoon,
     FiChevronLeft,
     FiChevronRight,
-    FiUser,
     FiCpu,
     FiLink
 } from 'react-icons/fi';
@@ -70,7 +69,7 @@ export function Library() {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const { getAnnotations } = useBookStore();
-    const { user, isLoading, checkAuth, loginUrl, logout } = useAuthStore();
+    const { checkAuth } = useAuthStore();
 
     useEffect(() => {
         checkAuth();
@@ -523,32 +522,7 @@ export function Library() {
                                     <FiLink className="w-3.5 h-3.5" />
                                     Import URL
                                 </button>
-                                <div className="w-px h-6 bg-border mx-1" />
                             </div>
-                        )}
-
-                        {isLoading ? (
-                            <div className="w-8 h-8 rounded-full bg-muted/50 animate-pulse" />
-                        ) : user ? (
-                            <div className="flex items-center gap-3">
-                                <span className="text-xs font-medium text-muted-foreground hidden sm:block">
-                                    {user.username || user.email || 'User'}
-                                </span>
-                                <button
-                                    onClick={() => logout()}
-                                    className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center hover:bg-destructive/10 hover:text-destructive transition-colors hover:border-destructive/30"
-                                    title="Logout"
-                                >
-                                    <FiUser className="w-4 h-4" />
-                                </button>
-                            </div>
-                        ) : (
-                            <a
-                                href={loginUrl}
-                                className="px-4 py-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md hover:bg-primary/90 transition-colors shadow-sm"
-                            >
-                                Log In
-                            </a>
                         )}
                     </div>
                 </header>
