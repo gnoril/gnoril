@@ -2,7 +2,6 @@ node_modules/
 dist/
 out/
 release/
-build/
 .env
 .env.*
 *.log

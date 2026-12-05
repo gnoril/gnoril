@@ -1,0 +1,220 @@
+import React, { useEffect, useState } from 'react';
+import { Eye, EyeOff, Check, Sparkles } from 'lucide-react';
+import { fetchSettings, updateSettings } from '@/services/api';
+
+interface LLMConfig {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+}
+
+const PRESETS: { label: string; baseUrl: string; model: string }[] = [
+    { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' },
+    { label: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', model: 'gemini-2.5-flash' },
+    { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+    { label: 'Local (Ollama)', baseUrl: 'http://host.docker.internal:11434/v1', model: 'llama3.1' },
+];
+
+export const LLMSettingsSection: React.FC = () => {
+    const [baseUrl, setBaseUrl] = useState('');
+    const [apiKey, setApiKey] = useState('');
+    const [model, setModel] = useState('');
+    const [summarizeChapters, setSummarizeChapters] = useState(false);
+    const [showKey, setShowKey] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [saved, setSaved] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const [rawSettings, setRawSettings] = useState<{
+        theme?: string;
+        sidebar_collapsed?: boolean;
+        reader_config_json?: string;
+        version?: number;
+    }>({});
+
+    useEffect(() => {
+        setLoading(true);
+        setError(null);
+        fetchSettings()
+            .then((settings) => {
+                setRawSettings(settings || {});
+                if (settings?.reader_config_json) {
+                    try {
+                        const parsed = JSON.parse(settings.reader_config_json);
+                        const llm: Partial<LLMConfig> = parsed?.llm || {};
+                        setBaseUrl(llm.baseUrl || '');
+                        setApiKey(llm.apiKey || '');
+                        setModel(llm.model || '');
+                        setSummarizeChapters(Boolean(parsed?.indexing?.summarizeChapters));
+                    } catch {
+                        // ignore malformed JSON
+                    }
+                }
+            })
+            .catch((err) => {
+                setError(err instanceof Error ? err.message : 'Failed to load settings');
+            })
+            .finally(() => setLoading(false));
+    }, []);
+
+    const handleSave = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setSaving(true);
+        setError(null);
+        setSaved(false);
+
+        try {
+            let existingConfig: Record<string, unknown> = {};
+            if (rawSettings.reader_config_json) {
+                try {
+                    existingConfig = JSON.parse(rawSettings.reader_config_json);
+                } catch {
+                    existingConfig = {};
+                }
+            }
+
+            const nextConfig = {
+                ...existingConfig,
+                llm: {
+                    baseUrl: baseUrl.trim(),
+                    apiKey: apiKey.trim(),
+                    model: model.trim(),
+                },
+                indexing: {
+                    ...(typeof existingConfig.indexing === 'object' && existingConfig.indexing ? existingConfig.indexing : {}),
+                    summarizeChapters,
+                },
+            };
+
+            const updated = await updateSettings({
+                theme: rawSettings.theme || (document.documentElement.classList.contains('dark') ? 'dark' : 'light'),
+                sidebar_collapsed: rawSettings.sidebar_collapsed ?? false,
+                reader_config_json: JSON.stringify(nextConfig),
+                current_version: rawSettings.version || 1,
+            });
+            setRawSettings(updated || { ...rawSettings, reader_config_json: JSON.stringify(nextConfig) });
+            setSaved(true);
+            setTimeout(() => setSaved(false), 2000);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Failed to save settings');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <form onSubmit={handleSave} className="p-4 border border-border rounded-lg space-y-3">
+            <div className="flex items-center gap-2">
+                <Sparkles size={15} className="text-primary" />
+                <h3 className="font-medium text-sm">AI Model (OpenAI-Compatible)</h3>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+                {PRESETS.map((preset) => (
+                    <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                            setBaseUrl(preset.baseUrl);
+                            setModel(preset.model);
+                        }}
+                        className="px-2 py-1 text-[11px] rounded-md border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors"
+                    >
+                        {preset.label}
+                    </button>
+                ))}
+            </div>
+
+            <div>
+                <label className="block text-xs font-medium mb-1">Base URL</label>
+                <input
+                    type="text"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder="https://api.groq.com/openai/v1"
+                    disabled={loading}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+            </div>
+
+            <div>
+                <label className="block text-xs font-medium mb-1">API Key</label>
+                <div className="relative">
+                    <input
+                        type={showKey ? 'text' : 'password'}
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        placeholder="sk-... / gsk_... / AIza..."
+                        disabled={loading}
+                        className="w-full pl-3 pr-9 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                    <button
+                        type="button"
+                        onClick={() => setShowKey((s) => !s)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                    >
+                        {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                </div>
+            </div>
+
+            <div>
+                <label className="block text-xs font-medium mb-1">Model</label>
+                <input
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="openai/gpt-oss-120b"
+                    disabled={loading}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                    Leave blank to use server .env defaults.
+                </p>
+            </div>
+
+            <label className="flex items-start gap-2.5 pt-2 border-t border-border/60 cursor-pointer select-none">
+                <input
+                    type="checkbox"
+                    checked={summarizeChapters}
+                    onChange={(e) => setSummarizeChapters(e.target.checked)}
+                    disabled={loading}
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+                />
+                <span className="text-xs leading-snug">
+                    <span className="font-medium block">Summarize each chapter on indexing</span>
+                    <span className="text-[11px] text-muted-foreground">
+                        Generates LLM summaries per chapter when uploading a book (slower, uses extra tokens).
+                    </span>
+                </span>
+            </label>
+
+            {error && (
+                <div className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-1.5">
+                    {error}
+                </div>
+            )}
+
+            <div className="flex justify-end pt-1">
+                <button
+                    type="submit"
+                    disabled={saving || loading}
+                    className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5 transition-opacity"
+                >
+                    {saved ? (
+                        <>
+                            <Check size={14} /> Saved
+                        </>
+                    ) : saving ? (
+                        'Saving...'
+                    ) : (
+                        'Save AI Settings'
+                    )}
+                </button>
+            </div>
+        </form>
+    );
+};

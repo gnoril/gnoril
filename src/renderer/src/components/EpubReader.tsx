@@ -1,0 +1,1284 @@
+import { useEffect, useRef, useState, useCallback } from 'react';
+import ePub, { type Book, type Rendition } from 'epubjs';
+import { FiChevronLeft, FiChevronRight } from 'react-icons/fi';
+import { ReaderHeader } from './reader/ReaderHeader';
+import { ReaderLayout } from './reader/ReaderLayout';
+import { ReaderSettings, type ReaderStyle } from './reader/ReaderSettings';
+import { type SidebarState, COLOR_MAP } from '@/types/reader';
+import type { Annotation, ActiveAnnotationState } from '@/types/annotation';
+import { SelectionMenu } from './reader/SelectionMenu';
+import { NotePopup } from './reader/NotePopup';
+import { TOCSidebar } from './reader/TOCSidebar';
+import type { TOCItem } from '@/types';
+import { ChatSidebar } from './chat/ChatSidebar';
+import { BookInfo, type BookMetadata } from './BookInfo';
+import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
+import { useBookStore } from '@/stores';
+import { fetchSettings, updateSettings } from '@/services/api';
+import './EpubReader.css';
+
+interface EpubReaderProps {
+    data: ArrayBuffer | string;
+    onClose: () => void;
+    availableBooks?: {
+        id: string;
+        title: string;
+        lastOpened: number;
+        author?: string;
+        isbn?: string;
+        coverImage?: string;
+    }[];
+    bookId?: string;
+    onSwitchBook?: (bookId: string, context?: { type: 'note' | 'highlight'; id?: string }) => void;
+    // URL-based sidebar routing
+    sidebarState?: SidebarState;
+    onOpenChat?: (sessionId?: string) => void;
+    onOpenToc?: () => void;
+    onOpenHighlights?: () => void;
+    onCloseSidebar?: () => void;
+    onChatSessionChange?: (sessionId: string) => void;
+    onProgressChange?: (progress: number) => void;
+}
+
+interface Selection {
+    cfiRange: string;
+    x: number;
+    y: number;
+    text: string;
+}
+
+export default function EpubReader({
+    data,
+    onClose,
+    availableBooks = [],
+    bookId,
+    onSwitchBook,
+    sidebarState,
+    onOpenChat,
+    onOpenToc,
+    onOpenHighlights: _onOpenHighlights,
+    onCloseSidebar,
+    onChatSessionChange: _onChatSessionChange,
+    onProgressChange
+}: EpubReaderProps) {
+    const viewerRef = useRef<HTMLDivElement>(null);
+    const [_book, setBook] = useState<Book | null>(null);
+    const [rendition, setRendition] = useState<Rendition | null>(null);
+    const [showSettings, setShowSettings] = useState(false);
+    const [sidebarWidth, setSidebarWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth * 0.45 : 400);
+
+    // Sidebar & Navigation States
+    const [toc, setToc] = useState<TOCItem[]>([]);
+    // View mode handler for keys/buttons inside ChatSidebar to update URL state
+    const _onViewModeChange = (mode: 'chat' | 'highlights') => {
+        if (mode === 'chat' && onOpenChat) onOpenChat();
+        else if (mode === 'highlights' && _onOpenHighlights) _onOpenHighlights();
+    };
+    const [currentSpineIndex, setCurrentSpineIndex] = useState<number>(-1);
+    const [bookTitle, setBookTitle] = useState<string>('');
+    const [chapterTitle, setChapterTitle] = useState<string>('');
+    const [progress, setProgress] = useState<number>(0);
+    const [coverUrl, setCoverUrl] = useState<string | null>(null);
+    const [bookMetadata, setBookMetadata] = useState<BookMetadata | null>(null);
+
+    // Local state for sidebars (used when URL routing not available)
+    const [_localIsSidebarOpen, _setLocalIsSidebarOpen] = useState(false);
+    const [_localIsChatOpen, _setLocalIsChatOpen] = useState(false);
+    const [_localShowBookInfo, _setLocalShowBookInfo] = useState(false);
+
+    // Derived state: prefer URL-based state if available, fallback to local
+    const isSidebarOpen = sidebarState?.type === 'toc' ? true : _localIsSidebarOpen;
+    const isChatOpen = (sidebarState?.type === 'chat' || sidebarState?.type === 'notes' || sidebarState?.type === 'highlights')
+        ? true
+        : _localIsChatOpen;
+    const showBookInfo = sidebarState?.type === 'info' ? true : _localShowBookInfo;
+
+    // Unified setters that work with both URL and local state
+    const setIsSidebarOpen = (open: boolean) => {
+        if (onOpenToc && onCloseSidebar) {
+            // URL routing available
+            if (open) onOpenToc();
+            else onCloseSidebar();
+        } else {
+            _setLocalIsSidebarOpen(open);
+        }
+    };
+
+    const setIsChatOpen = (open: boolean) => {
+        if (onOpenChat && onCloseSidebar) {
+            // URL routing available
+            if (open) onOpenChat();
+            else onCloseSidebar();
+        } else {
+            _setLocalIsChatOpen(open);
+        }
+    };
+
+    const setShowBookInfo = (open: boolean) => {
+        // Keep book info as local-only for now (modal behavior)
+        _setLocalShowBookInfo(open);
+    };
+
+    // Annotation States
+    const [selection, setSelection] = useState<Selection | null>(null);
+    const [annotations, setAnnotations] = useState<Annotation[]>([]);
+    const [activeAnnotation, setActiveAnnotation] = useState<ActiveAnnotationState | null>(null);
+    const [bookKey, setBookKey] = useState<string>('');
+    const bookKeyRef = useRef('');
+
+    // Zustand store hooks for persistence
+    const {
+        addAnnotation: storeAddAnnotation,
+        updateAnnotation: storeUpdateAnnotation,
+        deleteAnnotation: storeDeleteAnnotation,
+        getAnnotations: storeGetAnnotations,
+        updateReadingProgress,
+        getReadingProgress,
+        initializeBook,
+    } = useBookStore();
+
+    // Effective book ID for store operations (prefer bookId prop, fallback to bookKey)
+    const effectiveBookId = bookId || bookKey;
+
+    const storeAnnotations = useBookStore(state => effectiveBookId ? state.books[effectiveBookId]?.annotations : undefined);
+
+    // Subscribe to reactive reading progress
+    const storedProgress = useBookStore(state => effectiveBookId ? state.books[effectiveBookId]?.readingProgress : undefined);
+
+    // Track restored state
+    // Track restored state
+    const [hasRestored, setHasRestored] = useState(false);
+    const lastSyncedCfi = useRef<string | null>(null);
+    const pendingUpdateCfi = useRef<string | null>(null); // To block stale remote updates after local nav
+    const lastProcessedCfi = useRef<string | null>(null); // To detect actual store updates vs re-renders
+
+    // Reset restoration state when switching books (IGNORE data changes to prevent resets)
+    useEffect(() => {
+        setHasRestored(false);
+        lastSyncedCfi.current = null;
+        pendingUpdateCfi.current = null;
+        lastProcessedCfi.current = null;
+    }, [bookId]);
+
+    // Reactive restoration effect for late-arriving data (Initial Load)
+    useEffect(() => {
+        if (rendition && storedProgress?.currentCfi && !hasRestored) {
+            console.log('Restoring EPUB progress via sync:', storedProgress.currentCfi);
+            lastSyncedCfi.current = storedProgress.currentCfi;
+            lastProcessedCfi.current = storedProgress.currentCfi;
+            rendition.display(storedProgress.currentCfi);
+            setHasRestored(true);
+        } else if (rendition && storedProgress && !hasRestored) {
+            setHasRestored(true);
+        }
+    }, [rendition, storedProgress, hasRestored]);
+
+    // Live Sync: React to remote progress updates (After Initial Load)
+    useEffect(() => {
+        if (!rendition || !hasRestored || !storedProgress?.currentCfi) return;
+
+        // Ignore if the store value hasn't actually changed (prevents race condition resets)
+        if (storedProgress.currentCfi === lastProcessedCfi.current) {
+            return;
+        }
+        lastProcessedCfi.current = storedProgress.currentCfi;
+
+        // If we have a pending update (we just moved), ignore incoming unless it matches our move (confirmation)
+        if (pendingUpdateCfi.current) {
+            if (storedProgress.currentCfi === pendingUpdateCfi.current) {
+                // Confirmation received, clear pending
+                pendingUpdateCfi.current = null;
+            } else {
+                console.log('Ignoring remote sync (waiting for confirmation):', storedProgress.currentCfi, 'Pending:', pendingUpdateCfi.current);
+                return;
+            }
+        }
+
+        const currentLocation = rendition.location?.start?.cfi;
+        if (currentLocation && storedProgress.currentCfi !== currentLocation) {
+            console.log('Syncing EPUB from remote:', storedProgress.currentCfi);
+            lastSyncedCfi.current = storedProgress.currentCfi;
+            rendition.display(storedProgress.currentCfi);
+        }
+    }, [rendition, hasRestored, storedProgress]);
+
+    const DEFAULT_READER_STYLE: ReaderStyle = {
+        fontSize: 100,
+        fontFamily: 'Inter, sans-serif',
+        margin: 40,
+        flow: 'paginated',
+        spread: 'none',
+        lineHeight: 1.6,
+        wordSpacing: 0,
+        textAlign: 'left',
+    };
+
+    const [settings, setSettings] = useState<ReaderStyle>(() => {
+        try {
+            const cached = localStorage.getItem('gnoril-reader-style');
+            if (cached) {
+                return { ...DEFAULT_READER_STYLE, ...JSON.parse(cached) };
+            }
+        } catch {
+            // ignore corrupt localStorage
+        }
+        return DEFAULT_READER_STYLE;
+    });
+
+    // Hydrate reader formatting from backend user_settings.reader_config_json
+    useEffect(() => {
+        fetchSettings()
+            .then((userSettings: any) => {
+                if (!userSettings?.reader_config_json) return;
+                const parsed = JSON.parse(userSettings.reader_config_json);
+                if (parsed?.readerStyle && typeof parsed.readerStyle === 'object') {
+                    setSettings((prev) => {
+                        const merged = { ...prev, ...parsed.readerStyle };
+                        try {
+                            localStorage.setItem('gnoril-reader-style', JSON.stringify(merged));
+                        } catch {
+                            // ignore storage quota
+                        }
+                        return merged;
+                    });
+                }
+            })
+            .catch(() => {
+                // fallback to localStorage / defaults
+            });
+    }, []);
+
+    const saveSettingsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const handleSettingsChange = useCallback((newSettings: ReaderStyle) => {
+        setSettings(newSettings);
+        try {
+            localStorage.setItem('gnoril-reader-style', JSON.stringify(newSettings));
+        } catch {
+            // ignore storage quota
+        }
+
+        if (saveSettingsTimerRef.current) {
+            clearTimeout(saveSettingsTimerRef.current);
+        }
+        saveSettingsTimerRef.current = setTimeout(() => {
+            fetchSettings()
+                .then((existing: any) => {
+                    let cfg: Record<string, unknown> = {};
+                    if (existing?.reader_config_json) {
+                        try {
+                            cfg = JSON.parse(existing.reader_config_json);
+                        } catch {
+                            cfg = {};
+                        }
+                    }
+                    const nextCfg = { ...cfg, readerStyle: newSettings };
+                    return updateSettings({
+                        theme: existing?.theme || (document.documentElement.classList.contains('dark') ? 'dark' : 'light'),
+                        sidebar_collapsed: existing?.sidebar_collapsed ?? false,
+                        reader_config_json: JSON.stringify(nextCfg),
+                        current_version: existing?.version || 1,
+                    });
+                })
+                .catch((err) => console.warn('Failed to persist reader settings:', err));
+        }, 500);
+    }, []);
+
+    // Chat State
+    const [chatSegments, setChatSegments] = useState<{ text: string; cfiRange: string }[]>([]);
+
+    const applyStyleSettings = useCallback((newSettings: ReaderStyle) => {
+        if (!rendition || !viewerRef.current) return;
+
+        rendition.themes.fontSize(`${newSettings.fontSize}%`);
+        rendition.themes.font(newSettings.fontFamily);
+
+        viewerRef.current.style.paddingLeft = `${newSettings.margin}px`;
+        viewerRef.current.style.paddingRight = `${newSettings.margin}px`;
+
+        try {
+            if ((rendition as any).manager) {
+                rendition.resize();
+            }
+        } catch (e) {
+            console.warn('Resize failed', e);
+        }
+
+        rendition.themes.default({
+            body: {
+                'color': '#d1d5db !important',
+                'line-height': `${newSettings.lineHeight} !important`,
+                'text-align': `${newSettings.textAlign} !important` as any,
+                'word-spacing': `${newSettings.wordSpacing}px !important`,
+            },
+            p: {
+                'font-family': `${newSettings.fontFamily} !important`,
+                'font-size': '100% !important',
+                'line-height': `${newSettings.lineHeight} !important`,
+                'text-align': `${newSettings.textAlign} !important` as any,
+                'word-spacing': `${newSettings.wordSpacing}px !important`,
+            }
+        });
+    }, [rendition]);
+
+    // Create highlight elements using dual-layer approach:
+    // 1. Underlay divs for background (z-index: -1, behind text)
+    // 2. CSS Highlights API for text color changes
+    const renderHighlightUnderlays = useCallback((r: Rendition, annotationList: Annotation[]) => {
+        const iframe = viewerRef.current?.querySelector('iframe');
+        if (!iframe?.contentDocument || !iframe.contentWindow) return;
+
+        const doc = iframe.contentDocument;
+        const win = iframe.contentWindow as any;
+        const body = doc.body;
+
+        // Remove existing highlight elements
+        doc.querySelectorAll('.highlight-clickable').forEach(el => el.remove());
+
+        // Clear CSS highlights
+        if (win.CSS?.highlights) {
+            win.CSS.highlights.clear();
+        }
+
+        // Create overlay container (ON TOP of text with high z-index) for click handling
+        let clickContainer = doc.getElementById('highlight-click-container');
+        if (!clickContainer) {
+            clickContainer = doc.createElement('div');
+            clickContainer.id = 'highlight-click-container';
+            clickContainer.style.cssText = `
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                pointer-events: none;
+                z-index: 9999;
+            `;
+            body.appendChild(clickContainer);
+        } else {
+            clickContainer.innerHTML = '';
+        }
+
+        // Ensure body has relative positioning
+        if (getComputedStyle(body).position === 'static') {
+            body.style.position = 'relative';
+        }
+
+        // Inject CSS for ::highlight() text colors
+        injectTextColorStyles(doc);
+
+        // Group ranges by highlight key for CSS Highlights API
+        const highlightRanges: Record<string, Range[]> = {};
+
+        annotationList.forEach(annotation => {
+            try {
+                const contents = (r as any).getContents()[0];
+                if (!contents) return;
+
+                let range;
+                try {
+                    range = contents.range(annotation.cfiRange);
+                } catch {
+                    // CFI not found on current page - this is expected for highlights on other pages
+                    return;
+                }
+                if (!range) return;
+
+                const rects = range.getClientRects();
+                if (!rects || rects.length === 0) return;
+
+                const colorInfo = COLOR_MAP[annotation.color] || COLOR_MAP['rgba(255, 255, 0, 1)'];
+                const style = annotation.style || 'background';
+                const scrollY = win.scrollY || 0;
+
+                // Create visual elements via CSS Highlights API
+                for (let i = 0; i < rects.length; i++) {
+                    const rect = rects[i];
+
+                    // Visual Styling via CSS Highlights
+                    // Add range to appropriate CSS Highlight set
+                    const rangeClone = range.cloneRange();
+
+                    switch (style) {
+                        case 'background':
+                            const bgKey = `bg-${colorInfo.name}`;
+                            if (!highlightRanges[bgKey]) highlightRanges[bgKey] = [];
+                            highlightRanges[bgKey].push(rangeClone);
+                            break;
+                        case 'text':
+                            const textKey = `text-${colorInfo.name}`;
+                            if (!highlightRanges[textKey]) highlightRanges[textKey] = [];
+                            highlightRanges[textKey].push(rangeClone);
+                            break;
+                        case 'underline':
+                            const underlineKey = `underline-${colorInfo.name}`;
+                            if (!highlightRanges[underlineKey]) highlightRanges[underlineKey] = [];
+                            highlightRanges[underlineKey].push(rangeClone);
+                            break;
+                        case 'strike':
+                            const strikeKey = `strike-${colorInfo.name}`;
+                            if (!highlightRanges[strikeKey]) highlightRanges[strikeKey] = [];
+                            highlightRanges[strikeKey].push(rangeClone);
+                            break;
+                    }
+
+                    // Create visual elements for click interaction ONLY (z-index 9999)
+                    const clickDiv = doc.createElement('div');
+                    clickDiv.className = 'highlight-clickable';
+                    clickDiv.dataset.cfi = annotation.cfiRange;
+                    clickDiv.style.cssText = `
+                        position: absolute;
+                        left: ${rect.left - 2}px;
+                        top: ${rect.top + scrollY - 1}px;
+                        width: ${rect.width + 4}px;
+                        height: ${rect.height + 2}px;
+                        pointer-events: auto;
+                        cursor: pointer;
+                        background: transparent;
+                        box-sizing: border-box;
+                    `;
+
+                    // Click handler for popup
+                    clickDiv.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const iframeRect = iframe.getBoundingClientRect();
+                        setActiveAnnotation({
+                            x: iframeRect.left + rect.left + (rect.width / 2),
+                            y: iframeRect.top + rect.top,
+                            data: annotation
+                        });
+                    });
+
+                    clickContainer!.appendChild(clickDiv);
+                }
+            } catch (e) {
+                // Range might not be visible on current page
+            }
+        });
+
+        // Apply CSS Highlights for text color
+        if (win.CSS?.highlights) {
+            Object.entries(highlightRanges).forEach(([key, ranges]) => {
+                if (ranges.length > 0) {
+                    try {
+                        const highlight = new win.Highlight(...ranges);
+                        win.CSS.highlights.set(key, highlight);
+                    } catch (e) {
+                        console.warn('Failed to create highlight:', key, e);
+                    }
+                }
+            });
+        }
+    }, []);
+
+    // Inject ::highlight() styles for text colors
+    const injectTextColorStyles = (doc: Document) => {
+        const styleId = 'text-highlight-styles';
+        let styleEl = doc.getElementById(styleId);
+        if (!styleEl) {
+            styleEl = doc.createElement('style');
+            styleEl.id = styleId;
+            doc.head.appendChild(styleEl);
+        }
+
+        // Background highlights get contrasting text color (dark bg = light text, light bg = dark text)
+        // Text-only highlights get the specified color
+        styleEl.textContent = `
+            /* Background highlights - soft monochromatic palette */
+            ::highlight(bg-gold)  { background-color: rgb(255, 220, 120); color: #3a3a3a !important; border-radius: 4px; }
+            ::highlight(bg-sage)  { background-color: rgb(180, 220, 180); color: #2a3a2a !important; border-radius: 4px; }
+            ::highlight(bg-blue)  { background-color: rgb(180, 200, 240); color: #2a2a4a !important; border-radius: 4px; }
+            ::highlight(bg-rose)  { background-color: rgb(220, 180, 210); color: #3a2a3a !important; border-radius: 4px; }
+            ::highlight(bg-gray)  { background-color: rgb(200, 200, 200); color: #3a3a3a !important; border-radius: 4px; }
+            /* Legacy colors mapped to new palette */
+            ::highlight(bg-yellow) { background-color: rgb(255, 220, 120); color: #3a3a3a !important; border-radius: 4px; }
+            ::highlight(bg-red)    { background-color: rgb(220, 180, 210); color: #3a2a3a !important; border-radius: 4px; }
+            ::highlight(bg-green)  { background-color: rgb(180, 220, 180); color: #2a3a2a !important; border-radius: 4px; }
+            ::highlight(bg-purple) { background-color: rgb(200, 200, 200); color: #3a3a3a !important; border-radius: 4px; }
+            
+            /* Text-only highlights */
+            ::highlight(text-gold)  { color: rgb(180, 140, 60) !important; }
+            ::highlight(text-sage)  { color: rgb(90, 140, 90) !important; }
+            ::highlight(text-blue)  { color: rgb(100, 130, 180) !important; }
+            ::highlight(text-rose)  { color: rgb(160, 100, 140) !important; }
+            ::highlight(text-gray)  { color: rgb(120, 120, 120) !important; }
+            /* Legacy */
+            ::highlight(text-yellow) { color: rgb(180, 140, 60) !important; }
+            ::highlight(text-red)    { color: rgb(160, 100, 140) !important; }
+            ::highlight(text-green)  { color: rgb(90, 140, 90) !important; }
+            ::highlight(text-purple) { color: rgb(120, 120, 120) !important; }
+
+            /* Underline highlights */
+            ::highlight(underline-gold)  { text-decoration: underline; text-decoration-color: rgb(180, 140, 60) !important; text-decoration-thickness: 2px; }
+            ::highlight(underline-sage)  { text-decoration: underline; text-decoration-color: rgb(90, 140, 90) !important; text-decoration-thickness: 2px; }
+            ::highlight(underline-blue)  { text-decoration: underline; text-decoration-color: rgb(100, 130, 180) !important; text-decoration-thickness: 2px; }
+            ::highlight(underline-rose)  { text-decoration: underline; text-decoration-color: rgb(160, 100, 140) !important; text-decoration-thickness: 2px; }
+            ::highlight(underline-gray)  { text-decoration: underline; text-decoration-color: rgb(120, 120, 120) !important; text-decoration-thickness: 2px; }
+            /* Legacy */
+            ::highlight(underline-yellow) { text-decoration: underline; text-decoration-color: rgb(180, 140, 60) !important; text-decoration-thickness: 2px; }
+            ::highlight(underline-red)    { text-decoration: underline; text-decoration-color: rgb(160, 100, 140) !important; text-decoration-thickness: 2px; }
+            ::highlight(underline-green)  { text-decoration: underline; text-decoration-color: rgb(90, 140, 90) !important; text-decoration-thickness: 2px; }
+            ::highlight(underline-purple) { text-decoration: underline; text-decoration-color: rgb(120, 120, 120) !important; text-decoration-thickness: 2px; }
+
+            /* Strikethrough highlights */
+            ::highlight(strike-gold)  { text-decoration: line-through; text-decoration-color: rgb(180, 140, 60) !important; text-decoration-thickness: 2px; }
+            ::highlight(strike-sage)  { text-decoration: line-through; text-decoration-color: rgb(90, 140, 90) !important; text-decoration-thickness: 2px; }
+            ::highlight(strike-blue)  { text-decoration: line-through; text-decoration-color: rgb(100, 130, 180) !important; text-decoration-thickness: 2px; }
+            ::highlight(strike-rose)  { text-decoration: line-through; text-decoration-color: rgb(160, 100, 140) !important; text-decoration-thickness: 2px; }
+            ::highlight(strike-gray)  { text-decoration: line-through; text-decoration-color: rgb(120, 120, 120) !important; text-decoration-thickness: 2px; }
+            /* Legacy */
+            ::highlight(strike-yellow) { text-decoration: line-through; text-decoration-color: rgb(180, 140, 60) !important; text-decoration-thickness: 2px; }
+            ::highlight(strike-red)    { text-decoration: line-through; text-decoration-color: rgb(160, 100, 140) !important; text-decoration-thickness: 2px; }
+            ::highlight(strike-green)  { text-decoration: line-through; text-decoration-color: rgb(90, 140, 90) !important; text-decoration-thickness: 2px; }
+            ::highlight(strike-purple) { text-decoration: line-through; text-decoration-color: rgb(120, 120, 120) !important; text-decoration-thickness: 2px; }
+        `;
+    };
+
+    const saveAnnotation = (newAnnotation: Annotation) => {
+        const updated = [...annotations, newAnnotation];
+        setAnnotations(updated);
+
+        // Save to Backend via REST store
+        if (effectiveBookId) {
+            storeAddAnnotation(effectiveBookId, newAnnotation);
+        }
+
+        // Also save to localStorage for backward compatibility during migration
+        localStorage.setItem(`${bookKey}_annotations`, JSON.stringify(updated));
+    };
+
+    const handleHighlight = (color: string, style: Annotation['style'] = 'background') => {
+        try {
+            if (!selection || !rendition) return;
+
+            const newAnnotation: Annotation = {
+                cfiRange: selection.cfiRange,
+                type: 'highlight',
+                style: style,
+                color: color,
+                text: selection.text,
+                chapter: chapterTitle // Save current chapter title
+            };
+
+            saveAnnotation(newAnnotation);
+
+            // Immediately render the new highlight
+            renderHighlightUnderlays(rendition, [...annotations, newAnnotation]);
+        } catch (error) {
+            console.error('Error adding highlight:', error);
+        } finally {
+            setSelection(null);
+        }
+    };
+
+    const handleAddNote = (note: string, color: string) => {
+        if (!selection || !rendition) return;
+
+        const newAnnotation: Annotation = {
+            cfiRange: selection.cfiRange,
+            type: 'note',
+            style: 'background',
+            color: color,
+            text: selection.text,
+            note: note,
+            chapter: chapterTitle // Save current chapter title
+        };
+
+        saveAnnotation(newAnnotation);
+        renderHighlightUnderlays(rendition, [...annotations, newAnnotation]);
+        setSelection(null);
+    };
+
+    const deleteAnnotation = () => {
+        if (!activeAnnotation || !rendition) return;
+
+        const updated = annotations.filter(a => a.cfiRange !== activeAnnotation.data.cfiRange);
+        setAnnotations(updated);
+
+        // Delete from Backend via REST store
+        if (effectiveBookId) {
+            storeDeleteAnnotation(effectiveBookId, activeAnnotation.data.cfiRange);
+        }
+
+        // Also update localStorage for backward compatibility
+        localStorage.setItem(`${bookKey}_annotations`, JSON.stringify(updated));
+
+        // Re-render highlights without the deleted one
+        renderHighlightUnderlays(rendition, updated);
+        setActiveAnnotation(null);
+    };
+
+    const handleAddToChat = () => {
+        if (!selection) return;
+        setChatSegments(prev => [...prev, { text: selection.text, cfiRange: selection.cfiRange }]);
+        setIsChatOpen(true);
+        setSelection(null);
+    };
+
+    const handleNavigate = (location: string) => {
+        console.log('handleNavigate called with:', location);
+
+        if (!rendition) {
+            console.error('No rendition available for navigation!');
+            return;
+        }
+
+        // CFI ranges have format: epubcfi(/base,/startPath:offset,/endPath:offset)
+        // For ranges, navigate to the base element (the common ancestor)
+        if (location.startsWith('epubcfi(') && location.includes(',')) {
+            const cfiContent = location.slice(8, -1); // Remove "epubcfi(" and ")"
+            const parts = cfiContent.split(',');
+
+            if (parts.length >= 1) {
+                const originalBasePath = parts[0];
+
+                // Build a list of CFI paths to try, from most specific to least
+                const pathsToTry: string[] = [];
+
+                // 1. Try the full location first (Exact Range)
+                pathsToTry.push(location);
+
+                // 2. Try the original base path (Parent Element - fallback)
+                pathsToTry.push(`epubcfi(${originalBasePath})`);
+
+                // Try stripping one level at a time
+                const afterBang = originalBasePath.split('!');
+                if (afterBang.length === 2 && afterBang[1]) {
+                    let elementPath = afterBang[1];
+
+                    // Strip one segment at a time
+                    while (elementPath.includes('/')) {
+                        elementPath = elementPath.replace(/\/\d+$/, '');
+                        if (elementPath) {
+                            pathsToTry.push(`epubcfi(${afterBang[0]}!${elementPath})`);
+                        }
+                    }
+
+                    // Finally, just the chapter
+                    pathsToTry.push(`epubcfi(${afterBang[0]})`);
+                }
+
+                console.log('CFI paths to try:', pathsToTry);
+
+                // Try each path until one works
+                const tryNavigation = (index: number) => {
+                    if (index >= pathsToTry.length) {
+                        console.error('All CFI paths failed!');
+                        return;
+                    }
+
+                    const cfi = pathsToTry[index];
+                    console.log(`Trying path ${index + 1}/${pathsToTry.length}:`, cfi);
+
+                    rendition.display(cfi).then(() => {
+                        console.log('Navigation successful with:', cfi);
+                    }).catch((e: Error) => {
+                        console.warn(`Path failed: ${e.message}`);
+                        tryNavigation(index + 1);
+                    });
+                };
+
+                tryNavigation(0);
+                return;
+            }
+        }
+
+        // For chapter hrefs or simple CFIs
+        console.log('Direct display for:', location);
+        rendition.display(location);
+    };
+
+    const loadAnnotations = (key: string, bookIdForStore?: string): Annotation[] => {
+        const storeBookId = bookIdForStore || effectiveBookId;
+
+        // First, try to load from Zustand store
+        if (storeBookId) {
+            const storeAnnotations = storeGetAnnotations(storeBookId);
+            if (storeAnnotations.length > 0) {
+                setAnnotations(storeAnnotations);
+                return storeAnnotations;
+            }
+
+            // If store is empty, try to migrate from localStorage
+            const stored = localStorage.getItem(`${key}_annotations`);
+            if (stored) {
+                const list: Annotation[] = JSON.parse(stored);
+                setAnnotations(list);
+
+                // Migrate to Zustand store
+                list.forEach(annotation => {
+                    storeAddAnnotation(storeBookId, annotation);
+                });
+                console.log(`Migrated ${list.length} annotations to Zustand store for book ${storeBookId}`);
+
+                return list;
+            }
+        } else {
+            // Fallback to localStorage only
+            const stored = localStorage.getItem(`${key}_annotations`);
+            if (stored) {
+                const list: Annotation[] = JSON.parse(stored);
+                setAnnotations(list);
+                return list;
+            }
+        }
+
+        return [];
+    };
+
+    const getSpineIndexByHref = (href: string) => {
+        if (!_book) return -1;
+        const cleanHref = href.split('#')[0];
+        const item = _book.spine.get(cleanHref);
+        return item ? item.index : -1;
+    };
+
+    const handleTOCNavigate = (href: string) => {
+        if (rendition) {
+            rendition.display(href);
+            setIsSidebarOpen(false);
+        }
+    };
+
+    useEffect(() => {
+        bookKeyRef.current = bookKey;
+    }, [bookKey]);
+
+    useEffect(() => {
+        if (!viewerRef.current || !data) return;
+
+        const newBook = ePub(data);
+        setBook(newBook);
+
+        viewerRef.current.style.paddingLeft = `${settings.margin}px`;
+        viewerRef.current.style.paddingRight = `${settings.margin}px`;
+
+        const newRendition = newBook.renderTo(viewerRef.current, {
+            width: '100%',
+            height: '100%',
+            flow: settings.flow === 'scrolled' ? 'scrolled-doc' : 'paginated',
+            manager: settings.flow === 'scrolled' ? 'continuous' : 'default',
+            spread: settings.spread,
+        });
+
+        newBook.loaded.navigation.then((nav) => {
+            setToc(nav.toc);
+        }).catch(err => {
+            console.warn("Failed to load TOC", err);
+        });
+
+        // Generate locations for progress tracking
+        (newBook as any).ready.then(() => {
+            (newBook as any).locations.generate(1000);
+        }).catch((err: any) => {
+            console.warn("Failed to generate locations", err);
+        });
+
+        let loadedAnnotations: Annotation[] = [];
+
+        newBook.loaded.metadata.then((meta) => {
+            const bKey = bookId || `gnoril_progress_${meta.title}_${meta.creator}`;
+            setBookKey(bKey);
+            bookKeyRef.current = bKey;
+            setBookTitle(meta.title);
+            setBookMetadata(meta);
+
+            (newBook as any).coverUrl().then((url: string) => {
+                if (url) setCoverUrl(url);
+            }).catch((e: any) => console.warn('Could not load cover', e));
+
+            // Initialize book in Zustand store
+            const storeBookId = bookId || bKey;
+            initializeBook(storeBookId);
+
+            // Try to load reading progress from Zustand store first
+            const storeProgress = getReadingProgress(storeBookId);
+            if (storeProgress && storeProgress.currentCfi) {
+                newRendition.display(storeProgress.currentCfi);
+                setHasRestored(true);
+            } else {
+                // Fallback to localStorage
+                const savedLocation = localStorage.getItem(bKey);
+                if (savedLocation) {
+                    newRendition.display(savedLocation);
+                    // Migrate to Zustand store
+                    updateReadingProgress(storeBookId, savedLocation);
+                    setHasRestored(true);
+                } else {
+                    newRendition.display();
+                    // Don't set hasRestored(true) - wait for reactive sync
+                }
+            }
+
+            loadedAnnotations = loadAnnotations(bKey, storeBookId);
+        }).catch(err => {
+            console.error("Failed to load book metadata", err);
+        });
+
+        setRendition(newRendition);
+
+        // Detect current theme
+        const isDarkMode = document.documentElement.classList.contains('dark');
+        const textColor = isDarkMode ? '#d1d5db' : '#000000';
+        const bgColor = isDarkMode ? '#000000' : '#ffffff';
+
+        newRendition.themes.register('dark', {
+            body: {
+                'color': `${textColor} !important`,
+                'background': `${bgColor} !important`,
+                'background-color': `${bgColor} !important`
+            },
+            html: {
+                'background': `${bgColor} !important`,
+                'background-color': `${bgColor} !important`
+            }
+        });
+        newRendition.themes.select('dark');
+
+        if (viewerRef.current) {
+            viewerRef.current.style.backgroundColor = bgColor;
+        }
+
+        newRendition.on('relocated', (location: any) => {
+            // 1. Calculate progress percentage
+            let currentProgress = 0;
+            if (location.start.percentage) {
+                currentProgress = Math.round(location.start.percentage * 100);
+            } else if ((newBook as any).locations.length() > 0 && location.start.cfi) {
+                const percentage = (newBook as any).locations.percentageFromCfi(location.start.cfi);
+                currentProgress = Math.round(percentage * 100);
+            }
+
+            // 2. Update Store & Backend with CFI and Percentage
+            const storeBookId = bookId || bookKeyRef.current;
+            if (bookKeyRef.current && location.start.cfi) {
+                // Set pending BEFORE store update to prevent Live Sync from reacting to our own change
+                pendingUpdateCfi.current = location.start.cfi;
+
+                updateReadingProgress(storeBookId, location.start.cfi, undefined, currentProgress);
+                localStorage.setItem(bookKeyRef.current, location.start.cfi);
+            }
+
+            // 3. Update Local UI State
+            setProgress(currentProgress);
+            onProgressChange?.(currentProgress);
+
+            // 4. Update Chapter Info
+            if (location.start.index !== undefined) {
+                setCurrentSpineIndex(location.start.index);
+            }
+
+            if (location.start.href) {
+                const href = location.start.href.split('#')[0];
+                const navItem = (newBook as any).navigation.get(href);
+                if (navItem && navItem.label) {
+                    setChapterTitle(navItem.label.trim());
+                } else {
+                    const findInToc = (items: any[]): string | null => {
+                        for (const item of items) {
+                            if (item.href.includes(href)) return item.label;
+                            if (item.subitems) {
+                                const found = findInToc(item.subitems);
+                                if (found) return found;
+                            }
+                        }
+                        return null;
+                    };
+                    const label = findInToc((newBook as any).navigation.toc);
+                    setChapterTitle(label ? label.trim() : '');
+                }
+            }
+        });
+
+        // Re-render highlight underlays whenever content is rendered
+        newRendition.on('rendered', () => {
+            setTimeout(() => {
+                renderHighlightUnderlays(newRendition, loadedAnnotations);
+            }, 50);
+        });
+
+        newRendition.on('selected', (cfiRange: string, contents: any) => {
+            const sel = contents.window.getSelection();
+            if (!sel.rangeCount) return;
+            const range = sel.getRangeAt(0);
+            const rect = range.getBoundingClientRect();
+
+            // Get iframe position relative to main viewport
+            const iframe = viewerRef.current?.querySelector('iframe');
+            const iframeRect = iframe?.getBoundingClientRect();
+
+            if (iframeRect) {
+                const x = iframeRect.left + rect.left + (rect.width / 2);
+                const y = iframeRect.top + rect.top;
+
+                setSelection({
+                    cfiRange,
+                    x,
+                    y,
+                    text: range.toString()
+                });
+            }
+        });
+
+        // Register hook to handle content (images and links)
+        (newRendition as any).hooks.content.register((contents: any) => {
+            const doc = contents.document;
+
+            // Handle Links
+            const links = doc.querySelectorAll('a');
+            links.forEach((link: HTMLAnchorElement) => {
+                link.addEventListener('click', (e: MouseEvent) => {
+                    const href = link.getAttribute('href');
+                    if (href && (href.startsWith('http') || href.startsWith('mailto'))) {
+                        e.preventDefault();
+                        e.stopPropagation(); // Stop epub.js from doing anything
+                        setPendingLink(href);
+                        return;
+                    }
+                    // Allow internal CFI/hrefs to proceed
+                });
+            });
+
+            const imgs = doc.querySelectorAll('img');
+
+            imgs.forEach((img: HTMLImageElement) => {
+                img.style.cursor = 'pointer';
+
+                // Enable dragging
+                img.setAttribute('draggable', 'true');
+                img.addEventListener('dragstart', (e: DragEvent) => {
+                    const src = img.src;
+                    if (e.dataTransfer) {
+                        e.dataTransfer.setData('text/uri-list', src);
+                        e.dataTransfer.setData('text/plain', `[Image](${src})`);
+                        e.dataTransfer.setData('application/json', JSON.stringify({
+                            type: 'image',
+                            src: src,
+                            cfi: contents.cfiFromNode(img)
+                        }));
+                    }
+                });
+
+                // Enable annotation (ContextMenu)
+                img.addEventListener('contextmenu', (e: MouseEvent) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+
+                    const cfi = contents.cfiFromNode(img);
+                    if (cfi) {
+                        const rect = img.getBoundingClientRect();
+                        const iframe = viewerRef.current?.querySelector('iframe');
+                        const iframeRect = iframe?.getBoundingClientRect();
+
+                        if (iframe && iframeRect) {
+                            setSelection({
+                                cfiRange: cfi,
+                                x: rect.left + iframeRect.left + (rect.width / 2),
+                                y: rect.top + iframeRect.top,
+                                text: '[Image]'
+                            });
+                        }
+                    }
+                });
+            });
+        });
+
+        newRendition.on('click', () => {
+            setSelection(null);
+            setActiveAnnotation(null);
+        });
+
+        const handleKeyPress = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement;
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) {
+                return;
+            }
+            if (e.key === 'ArrowLeft') newRendition.prev();
+            if (e.key === 'ArrowRight') newRendition.next();
+            if (e.key === 'Escape') onClose();
+        };
+
+        window.addEventListener('keyup', handleKeyPress);
+        newRendition.on('keyup', handleKeyPress);
+
+        return () => {
+            window.removeEventListener('keyup', handleKeyPress);
+            if (newBook) {
+                newBook.destroy();
+            }
+            if (viewerRef.current) {
+                viewerRef.current.innerHTML = '';
+            }
+        };
+    }, [data, onClose, settings.flow, settings.spread, renderHighlightUnderlays]);
+
+    // Reset restoration state when switching books
+    useEffect(() => {
+        setHasRestored(false);
+    }, [bookId, data]);
+
+    // Reactive restoration effect for late-arriving data (Initial Load)
+    useEffect(() => {
+        if (rendition && storedProgress?.currentCfi && !hasRestored) {
+            console.log('Restoring EPUB progress via sync:', storedProgress.currentCfi);
+            rendition.display(storedProgress.currentCfi);
+            setHasRestored(true);
+        } else if (rendition && storedProgress && !hasRestored) {
+            setHasRestored(true);
+        }
+    }, [rendition, storedProgress, hasRestored]);
+
+    // Live Sync: React to remote progress updates (After Initial Load)
+    // Use timestamp-based filtering to prevent feedback loops:
+    // - After local navigation, ignore remote syncs for 5 seconds
+    // - This allows your navigation to "settle" before accepting remote updates
+    useEffect(() => {
+        console.log('[Live Sync] Effect triggered:', {
+            hasRendition: !!rendition,
+            hasRestored,
+            storedCfi: storedProgress?.currentCfi,
+            pendingCfi: pendingUpdateCfi.current
+        });
+
+        if (!rendition || !hasRestored || !storedProgress?.currentCfi) {
+            console.log('[Live Sync] Early return - missing prerequisites');
+            return;
+        }
+
+        // Skip if we recently navigated locally (prevents feedback loops)
+        if (pendingUpdateCfi.current) {
+            console.log('[Live Sync] Skipping - pending local navigation:', pendingUpdateCfi.current);
+            return;
+        }
+
+        // Get current location safely
+        const currentLocation = rendition.location?.start?.cfi;
+        console.log('[Live Sync] Comparing:', { currentLocation, storedCfi: storedProgress.currentCfi });
+
+        // Only sync if the stored CFI is different from where we currently are
+        if (currentLocation && storedProgress.currentCfi !== currentLocation) {
+            console.log('[Live Sync] Syncing EPUB from remote:', storedProgress.currentCfi);
+            rendition.display(storedProgress.currentCfi);
+        } else {
+            console.log('[Live Sync] No sync needed - already at stored location');
+        }
+    }, [rendition, hasRestored, storedProgress]);
+
+    useEffect(() => {
+        if (rendition) {
+            applyStyleSettings(settings);
+
+            // Re-render highlights after text reflows (delay needed for layout)
+            const timer = setTimeout(() => {
+                renderHighlightUnderlays(rendition, annotations);
+            }, 150);
+
+            return () => clearTimeout(timer);
+        }
+    }, [rendition, settings, applyStyleSettings, annotations, renderHighlightUnderlays]);
+
+    // Sync from store and re-render
+    useEffect(() => {
+        if (storeAnnotations) {
+            setAnnotations(storeAnnotations);
+        }
+    }, [storeAnnotations]);
+
+    // Re-render highlights when local annotations change
+    useEffect(() => {
+        if (rendition && annotations.length >= 0) {
+            renderHighlightUnderlays(rendition, annotations);
+        }
+    }, [rendition, annotations, renderHighlightUnderlays]);
+
+    const prevPage = () => rendition?.prev();
+    const nextPage = () => rendition?.next();
+
+    const handleEditAnnotation = (note: string) => {
+        if (!activeAnnotation || !rendition) return;
+
+        const updatedAnnotation = {
+            ...activeAnnotation.data,
+            note: note,
+            type: note ? 'note' : 'highlight'
+        } as Annotation;
+
+        const updatedList = annotations.map(a =>
+            a.cfiRange === activeAnnotation.data.cfiRange ? updatedAnnotation : a
+        );
+
+        setAnnotations(updatedList);
+
+        // Update in Zustand store (primary)
+        if (effectiveBookId) {
+            storeUpdateAnnotation(effectiveBookId, activeAnnotation.data.cfiRange, {
+                note: note,
+                type: note ? 'note' : 'highlight'
+            });
+        }
+
+        // Also update localStorage for backward compatibility
+        localStorage.setItem(`${bookKey}_annotations`, JSON.stringify(updatedList));
+
+        setActiveAnnotation({
+            ...activeAnnotation,
+            data: updatedAnnotation
+        });
+    };
+
+
+    const [pendingLink, setPendingLink] = useState<string | null>(null);
+
+    const handleLinkConfirm = () => {
+        if (pendingLink) {
+            window.open(pendingLink, '_blank');
+            setPendingLink(null);
+        }
+    };
+
+    useEffect(() => {
+        if (rendition) {
+            const timer = setTimeout(() => {
+                try {
+                    // Check if rendition and its manager are ready before resizing
+                    if ((rendition as any).manager) {
+                        rendition.resize();
+                    }
+                } catch (e) {
+                    console.warn('Resize failed:', e);
+                }
+            }, 300);
+            return () => clearTimeout(timer);
+        }
+    }, [isChatOpen, rendition, sidebarWidth]);
+
+    return (
+        <>
+            <ReaderLayout
+                isSidebarOpen={isChatOpen}
+                sidebarWidth={sidebarWidth}
+                onSidebarResize={setSidebarWidth}
+                header={
+                    <ReaderHeader
+                        title={bookTitle}
+                        subtitle={chapterTitle || 'Table of Contents'}
+                        progress={progress}
+                        coverUrl={coverUrl}
+                        onTitleClick={() => setShowBookInfo(true)}
+                        onClose={onClose}
+                        onToggleSettings={() => setShowSettings(!showSettings)}
+                        onToggleChat={() => setIsChatOpen(!isChatOpen)}
+                        onToggleTOC={() => setIsSidebarOpen(!isSidebarOpen)}
+                        isChatOpen={isChatOpen}
+                        isTocOpen={isSidebarOpen}
+                    />
+                }
+                content={
+                    <div className="relative w-full h-full flex-1 min-w-0">
+                        <div className={`book-viewer ${settings.flow === 'scrolled' ? 'scrolled-view' : ''}`} ref={viewerRef} />
+
+                        {settings.flow === 'paginated' && (
+                            <>
+                                <button className="nav-btn prev" onClick={prevPage}>
+                                    <FiChevronLeft size={32} />
+                                </button>
+                                <button className="nav-btn next" onClick={nextPage}>
+                                    <FiChevronRight size={32} />
+                                </button>
+                            </>
+                        )}
+
+                        {selection && !activeAnnotation && (
+                            <SelectionMenu
+                                x={selection.x}
+                                y={selection.y}
+                                onHighlight={handleHighlight}
+                                onAddNote={handleAddNote}
+                                onAddToChat={handleAddToChat}
+                                onClose={() => setSelection(null)}
+                            />
+                        )}
+
+                        {activeAnnotation && (
+                            <NotePopup
+                                x={activeAnnotation.x}
+                                y={activeAnnotation.y}
+                                annotation={activeAnnotation.data}
+                                onClose={() => setActiveAnnotation(null)}
+                                onDelete={deleteAnnotation}
+                                onEdit={handleEditAnnotation}
+                                onColorChange={(color) => {
+                                    if (activeAnnotation && rendition) {
+                                        const updatedList = annotations.map(a =>
+                                            a.cfiRange === activeAnnotation.data.cfiRange ? { ...a, color } : a
+                                        );
+                                        setAnnotations(updatedList);
+                                        if (effectiveBookId) {
+                                            storeUpdateAnnotation(effectiveBookId, activeAnnotation.data.cfiRange, { color });
+                                        }
+                                        localStorage.setItem(`${bookKey}_annotations`, JSON.stringify(updatedList));
+                                        renderHighlightUnderlays(rendition, updatedList);
+                                    }
+                                }}
+                            />
+                        )}
+                    </div>
+                }
+                sidebar={
+                    <ChatSidebar
+                        key={bookKey}
+                        isOpen={true}
+                        width={sidebarWidth}
+                        onClose={() => setIsChatOpen(false)}
+                        selectedSegments={chatSegments}
+                        onRemoveSegment={(index) => setChatSegments(prev => prev.filter((_, i) => i !== index))}
+                        onClearSegments={() => setChatSegments([])}
+                        toc={toc}
+                        annotations={annotations}
+                        onNavigate={handleNavigate}
+                        bookKey={bookKey}
+                        availableBooks={availableBooks}
+                        onSwitchBook={onSwitchBook}
+                        currentSessionId={sidebarState?.sessionId}
+                        viewMode={sidebarState?.type === 'chat' ? 'chat' : sidebarState?.type === 'highlights' ? 'highlights' : undefined}
+                        onSessionChange={_onChatSessionChange}
+                        onViewModeChange={_onViewModeChange}
+                    />
+                }
+                toc={
+                    <TOCSidebar
+                        toc={toc}
+                        isOpen={isSidebarOpen}
+                        onToggle={() => setIsSidebarOpen(!isSidebarOpen)}
+                        onNavigate={handleTOCNavigate}
+                        currentSpineIndex={currentSpineIndex}
+                        getSpineIndexByHref={getSpineIndexByHref}
+                    />
+                }
+                settings={
+                    <ReaderSettings
+                        settings={settings}
+                        onSettingsChange={handleSettingsChange}
+                        isOpen={showSettings}
+                        onOpenChange={setShowSettings}
+                    />
+                }
+                externalDialog={
+                    <>
+                        <BookInfo
+                            metadata={bookMetadata}
+                            coverUrl={coverUrl}
+                            isOpen={showBookInfo}
+                            onOpenChange={setShowBookInfo}
+                        />
+                        <LinkConfirmDialog
+                            href={pendingLink}
+                            onConfirm={handleLinkConfirm}
+                            onCancel={() => setPendingLink(null)}
+                        // onCancel needs to act
+                        />
+                    </>
+                }
+            />
+        </>
+    );
+}

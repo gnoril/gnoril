@@ -1,0 +1,69 @@
+.loading-screen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+}
+
+.loading-screen--fullscreen {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    z-index: 9999;
+}
+
+.loading-screen__content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+}
+
+.loading-screen__spinner {
+    width: 60px;
+    height: 60px;
+}
+
+.loading-screen__spinner-svg {
+    animation: rotate 1.4s linear infinite;
+}
+
+.loading-screen__spinner-circle {
+    stroke: #6366f1;
+    stroke-linecap: round;
+    animation: dash 1.4s ease-in-out infinite;
+}
+
+.loading-screen__message {
+    color: #e2e8f0;
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: 0.025em;
+    margin: 0;
+}
+
+@keyframes rotate {
+    100% {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes dash {
+    0% {
+        stroke-dasharray: 1, 150;
+        stroke-dashoffset: 0;
+    }
+
+    50% {
+        stroke-dasharray: 90, 150;
+        stroke-dashoffset: -35;
+    }
+
+    100% {
+        stroke-dasharray: 90, 150;
+        stroke-dashoffset: -124;
+    }
+}

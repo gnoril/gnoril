@@ -1,0 +1,346 @@
+import { getDb, bufferToFloat32, ChunkRow } from './db';
+
+export interface RetrievedChunk {
+  id: string;
+  chunk_id: number;
+  chapter_name: string;
+  text: string;
+  score: number;
+  metadata_json: string;
+}
+
+function normalizeChapter(name: string): string {
+  return (name || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < len; i++) {
+    const x = a[i];
+    const y = b[i];
+    dot += x * y;
+    na += x * x;
+    nb += y * y;
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  return denom > 0 ? dot / denom : 0;
+}
+
+function rowToRetrieved(row: ChunkRow, score: number): RetrievedChunk {
+  let coords = {};
+  try {
+    coords = JSON.parse(row.coordinates_json || '{}');
+  } catch {
+    coords = {};
+  }
+  const metadata = {
+    chunk_id: row.chunk_id,
+    chapter_name: row.chapter_name || null,
+    text: row.text,
+    coordinates: coords,
+  };
+  return {
+    id: `chunk_${row.chunk_id}`,
+    chunk_id: row.chunk_id,
+    chapter_name: row.chapter_name || 'Unknown',
+    text: row.text,
+    score,
+    metadata_json: JSON.stringify(metadata),
+  };
+}
+
+function matchChapterName(bookId: string, query: string): string | null {
+  if (!query) return null;
+  const db = getDb();
+  const rows = db
+    .prepare(`SELECT DISTINCT chapter_name FROM chunks WHERE book_id = ? AND chapter_name != ''`)
+    .all(bookId) as { chapter_name: string }[];
+
+  const names = rows.map((r) => r.chapter_name);
+  const qNorm = normalizeChapter(query);
+
+  // 1. Exact normalized match
+  for (const n of names) {
+    if (normalizeChapter(n) === qNorm) return n;
+  }
+  // 2. Substring match
+  for (const n of names) {
+    const nNorm = normalizeChapter(n);
+    if (nNorm.includes(qNorm) || qNorm.includes(nNorm)) return n;
+  }
+  // 3. Word overlap
+  const qWords = new Set(qNorm.match(/\w+/g) || []);
+  let best: string | null = null;
+  let bestScore = 0;
+  for (const n of names) {
+    const nWords = new Set(normalizeChapter(n).match(/\w+/g) || []);
+    let overlap = 0;
+    for (const w of qWords) if (nWords.has(w)) overlap++;
+    if (overlap > bestScore) {
+      bestScore = overlap;
+      best = n;
+    }
+  }
+  return bestScore > 0 ? best : null;
+}
+
+export function hybridSearch(params: {
+  bookId: string;
+  queryVector: Float32Array;
+  queryText: string;
+  topK?: number;
+  chapterName?: string;
+  maxChunkId?: number;
+}): RetrievedChunk[] {
+  const db = getDb();
+  const topK = Math.min(12, Math.max(1, params.topK || 5));
+  const matchedChapter = params.chapterName ? matchChapterName(params.bookId, params.chapterName) : null;
+  const maxChunkId = params.maxChunkId && params.maxChunkId > 0 ? params.maxChunkId : 0;
+
+  let sql = `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, embedding FROM chunks WHERE book_id = ?`;
+  const sqlArgs: any[] = [params.bookId];
+  if (matchedChapter) {
+    sql += ` AND chapter_name = ?`;
+    sqlArgs.push(matchedChapter);
+  }
+  if (maxChunkId > 0) {
+    sql += ` AND chunk_id <= ?`;
+    sqlArgs.push(maxChunkId);
+  }
+
+  const rows = db.prepare(sql).all(...sqlArgs) as ChunkRow[];
+  if (rows.length === 0) return [];
+
+  const byChunkId = new Map<number, ChunkRow>();
+  const vecScores: { chunkId: number; score: number }[] = [];
+
+  for (const row of rows) {
+    byChunkId.set(row.chunk_id, row);
+    if (row.embedding && params.queryVector.length > 0) {
+      const vec = bufferToFloat32(row.embedding);
+      vecScores.push({ chunkId: row.chunk_id, score: cosineSimilarity(params.queryVector, vec) });
+    }
+  }
+
+  vecScores.sort((a, b) => b.score - a.score);
+
+  // FTS5 BM25 keyword search
+  const bm25Order: number[] = [];
+  const ftsQuery = (params.queryText || '')
+    .replace(/[^\w\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+    .slice(0, 8)
+    .map((t) => `"${t}"`)
+    .join(' OR ');
+
+  if (ftsQuery) {
+    try {
+      const ftsRows = db
+        .prepare(
+          `SELECT chunk_id FROM chunks_fts WHERE book_id = ? AND chunks_fts MATCH ? ORDER BY bm25(chunks_fts) LIMIT ?`
+        )
+        .all(params.bookId, ftsQuery, topK * 4) as { chunk_id: number }[];
+      for (const r of ftsRows) {
+        if (byChunkId.has(r.chunk_id)) bm25Order.push(r.chunk_id);
+      }
+    } catch {
+      // Ignore malformed FTS query
+    }
+  }
+
+  // Reciprocal Rank Fusion (k = 60)
+  const rrfScores = new Map<number, number>();
+  const K = 60;
+  vecScores.slice(0, topK * 4).forEach((item, rank) => {
+    rrfScores.set(item.chunkId, (rrfScores.get(item.chunkId) || 0) + 1 / (K + rank + 1));
+  });
+  bm25Order.forEach((cid, rank) => {
+    rrfScores.set(cid, (rrfScores.get(cid) || 0) + 1 / (K + rank + 1));
+  });
+
+  const vecMap = new Map(vecScores.map((v) => [v.chunkId, v.score]));
+  const ranked = Array.from(rrfScores.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, topK);
+
+  return ranked
+    .map(([cid, rrf]) => {
+      const row = byChunkId.get(cid);
+      if (!row) return null;
+      return rowToRetrieved(row, vecMap.get(cid) ?? rrf);
+    })
+    .filter(Boolean) as RetrievedChunk[];
+}
+
+export function searchExactText(params: {
+  bookId: string;
+  queryText: string;
+  topK?: number;
+  chapterName?: string;
+  maxChunkId?: number;
+}): RetrievedChunk[] {
+  const db = getDb();
+  const topK = Math.min(12, Math.max(1, params.topK || 5));
+  const qLower = (params.queryText || '').trim().toLowerCase();
+  if (!qLower) return [];
+
+  const matchedChapter = params.chapterName ? matchChapterName(params.bookId, params.chapterName) : null;
+  const maxChunkId = params.maxChunkId && params.maxChunkId > 0 ? params.maxChunkId : 0;
+
+  let sql = `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, NULL as embedding FROM chunks WHERE book_id = ?`;
+  const args: any[] = [params.bookId];
+  if (matchedChapter) {
+    sql += ` AND chapter_name = ?`;
+    args.push(matchedChapter);
+  }
+  if (maxChunkId > 0) {
+    sql += ` AND chunk_id <= ?`;
+    args.push(maxChunkId);
+  }
+
+  const rows = db.prepare(sql).all(...args) as ChunkRow[];
+  const hits: { row: ChunkRow; score: number }[] = [];
+  for (const row of rows) {
+    const lower = row.text.toLowerCase();
+    let idx = 0;
+    let count = 0;
+    while ((idx = lower.indexOf(qLower, idx)) !== -1) {
+      count++;
+      idx += qLower.length;
+    }
+    if (count > 0) hits.push({ row, score: 10 + count });
+  }
+  hits.sort((a, b) => b.score - a.score);
+  return hits.slice(0, topK).map((h) => rowToRetrieved(h.row, h.score));
+}
+
+export function getChapterChunks(bookId: string, chapterQuery: string, offset = 0, limit = 8) {
+  const db = getDb();
+  const matched = matchChapterName(bookId, chapterQuery);
+  if (!matched) {
+    return { matchedChapter: null, totalChunks: 0, startChunkId: 0, endChunkId: 0, chunks: [] as RetrievedChunk[] };
+  }
+
+  const allRows = db
+    .prepare(
+      `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, NULL as embedding
+       FROM chunks WHERE book_id = ? AND chapter_name = ? ORDER BY chunk_id ASC`
+    )
+    .all(bookId, matched) as ChunkRow[];
+
+  const safeOffset = Math.max(0, offset);
+  const safeLimit = Math.min(20, Math.max(1, limit));
+  const sliced = allRows.slice(safeOffset, safeOffset + safeLimit);
+
+  return {
+    matchedChapter: matched,
+    totalChunks: allRows.length,
+    startChunkId: allRows[0]?.chunk_id ?? 0,
+    endChunkId: allRows[allRows.length - 1]?.chunk_id ?? 0,
+    chunks: sliced.map((r) => rowToRetrieved(r, 1.0)),
+  };
+}
+
+export function getChunksByRange(bookId: string, startChunkId: number, endChunkId: number) {
+  const db = getDb();
+  const totalRow = db.prepare(`SELECT COUNT(*) as cnt FROM chunks WHERE book_id = ?`).get(bookId) as { cnt: number };
+  const totalBookChunks = totalRow?.cnt || 0;
+  const start = Math.max(0, startChunkId);
+  const end = Math.min(Math.max(start, endChunkId), start + 19);
+
+  const rows = db
+    .prepare(
+      `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, NULL as embedding
+       FROM chunks WHERE book_id = ? AND chunk_id >= ? AND chunk_id <= ? ORDER BY chunk_id ASC`
+    )
+    .all(bookId, start, end) as ChunkRow[];
+
+  return {
+    totalBookChunks,
+    chunks: rows.map((r) => rowToRetrieved(r, 1.0)),
+  };
+}
+
+export function getPassageByProgress(bookId: string, currentCfi: string, progressPercent: number, windowSize = 3) {
+  const db = getDb();
+  const totalRow = db.prepare(`SELECT COUNT(*) as cnt FROM chunks WHERE book_id = ?`).get(bookId) as { cnt: number };
+  const total = totalRow?.cnt || 0;
+  if (total === 0) return { matchedChunkId: 0, totalBookChunks: 0, chunks: [] as RetrievedChunk[] };
+
+  let matchedChunkId: number | null = null;
+  const spineMatch = currentCfi?.match(/epubcfi\((\/[^!]+!)/);
+  if (spineMatch) {
+    const spine = spineMatch[1];
+    const rows = db
+      .prepare(`SELECT chunk_id, coordinates_json FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
+      .all(bookId) as { chunk_id: number; coordinates_json: string }[];
+    for (const r of rows) {
+      try {
+        const coords = JSON.parse(r.coordinates_json || '{}');
+        const cfi = coords.epub_cfi_start || '';
+        if (cfi.includes(spine)) {
+          if (matchedChunkId === null || cfi <= currentCfi) {
+            matchedChunkId = r.chunk_id;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  if (matchedChunkId === null) {
+    const pct = Math.max(0, Math.min(100, progressPercent || 0));
+    matchedChunkId = Math.round((pct / 100) * (total - 1));
+  }
+
+  const w = Math.min(8, Math.max(0, windowSize));
+  const { chunks } = getChunksByRange(bookId, matchedChunkId - w, matchedChunkId + w);
+  return { matchedChunkId, totalBookChunks: total, chunks };
+}
+
+export function getEnrichedTOC(bookId: string): any[] {
+  const db = getDb();
+  const book = db.prepare(`SELECT toc_json FROM books WHERE id = ?`).get(bookId) as { toc_json: string } | undefined;
+  let toc: any[] = [];
+  try {
+    toc = JSON.parse(book?.toc_json || '[]');
+  } catch {
+    toc = [];
+  }
+
+  const chapterStats = db
+    .prepare(
+      `SELECT chapter_name, MIN(chunk_id) as chunk_start, MAX(chunk_id) as chunk_end, COUNT(*) as chunk_count
+       FROM chunks WHERE book_id = ? AND chapter_name != '' GROUP BY chapter_name`
+    )
+    .all(bookId) as { chapter_name: string; chunk_start: number; chunk_end: number; chunk_count: number }[];
+
+  const statMap = new Map(chapterStats.map((s) => [normalizeChapter(s.chapter_name), s]));
+
+  if (toc.length === 0 && chapterStats.length > 0) {
+    return chapterStats
+      .sort((a, b) => a.chunk_start - b.chunk_start)
+      .map((s, idx) => ({
+        title: s.chapter_name,
+        level: 1,
+        index: idx,
+        chunk_start: s.chunk_start,
+        chunk_end: s.chunk_end,
+        chunk_count: s.chunk_count,
+      }));
+  }
+
+  return toc.map((item) => {
+    const stat = statMap.get(normalizeChapter(item.title || item.label || ''));
+    return stat
+      ? { ...item, chunk_start: stat.chunk_start, chunk_end: stat.chunk_end, chunk_count: stat.chunk_count }
+      : item;
+  });
+}

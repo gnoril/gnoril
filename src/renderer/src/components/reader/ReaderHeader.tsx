@@ -1,0 +1,151 @@
+
+import React from 'react';
+import { Button } from "@/components/ui/button";
+import { FiX, FiSettings, FiMessageSquare, FiBook } from 'react-icons/fi';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+
+interface ReaderHeaderProps {
+    title: string;
+    subtitle?: string;
+    progress?: number;
+    coverUrl?: string | null;
+
+    // Actions
+    onClose: () => void;
+    onToggleSettings?: () => void;
+    onToggleChat: () => void;
+    onToggleTOC?: () => void;
+    onTitleClick?: () => void;
+
+    // State
+    isChatOpen: boolean;
+    isTocOpen?: boolean;
+
+    // Slots
+    leftControls?: React.ReactNode;
+
+    className?: string;
+}
+
+export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
+    title,
+    subtitle,
+    progress,
+    coverUrl,
+    onClose,
+    onToggleSettings,
+    onToggleChat,
+    onToggleTOC,
+    onTitleClick,
+    isChatOpen,
+    isTocOpen,
+    leftControls,
+    className
+}) => {
+    return (
+        <div className={`w-full flex justify-center items-center pt-4 pb-2 shrink-0 z-40 relative bg-background ${className}`}>
+
+            {/* Left Controls (e.g. Zoom) */}
+            {leftControls && (
+                <div className="absolute left-4 top-4 flex gap-2 items-center">
+                    {leftControls}
+                </div>
+            )}
+
+            {/* Center Info */}
+            <div
+                className="flex items-center justify-center gap-3 select-none cursor-pointer hover:opacity-80 transition-opacity"
+                onClick={onTitleClick}
+                title="View Book Details"
+            >
+                {coverUrl && (
+                    <img
+                        src={coverUrl}
+                        alt="Cover"
+                        className="h-10 w-auto rounded shadow-sm opacity-90 object-cover border border-border"
+                    />
+                )}
+                <div className="flex flex-col items-center justify-center">
+                    <h1 className="text-sm font-medium text-foreground truncate max-w-[400px] leading-tight text-center">
+                        {title}
+                    </h1>
+                    <div
+                        className="flex items-center justify-center gap-2 max-w-[300px] mt-1 cursor-pointer hover:text-foreground/80 transition-colors"
+                        onClick={(e) => {
+                            if (onToggleTOC) {
+                                e.stopPropagation();
+                                onToggleTOC();
+                            }
+                        }}
+                    >
+                        <span className="text-xs text-foreground truncate font-light">
+                            {subtitle || 'Table of Contents'}
+                        </span>
+                        {progress !== undefined && progress > 0 && (
+                            <span className="text-foreground font-mono text-[10px] shrink-0">{progress}%</span>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {/* Right Controls */}
+            <div className="absolute right-4 top-4 flex gap-2">
+                <TooltipProvider>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={onToggleTOC}
+                                className={`border border-border hover:bg-accent ${isTocOpen ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+                            >
+                                <FiBook size={20} />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent><p>Table of Contents</p></TooltipContent>
+                    </Tooltip>
+                </TooltipProvider>
+
+                {onToggleSettings && (
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button variant="ghost" size="icon" onClick={onToggleSettings} className="bg-background border border-border hover:bg-accent">
+                                    <FiSettings size={20} />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent><p>Appearance Settings</p></TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                )}
+
+                <TooltipProvider>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={onToggleChat}
+                                className={`border border-border hover:bg-accent ${isChatOpen ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+                            >
+                                <FiMessageSquare size={20} />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent><p>Chat with Book</p></TooltipContent>
+                    </Tooltip>
+                </TooltipProvider>
+
+                <TooltipProvider>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button variant="ghost" size="icon" onClick={onClose} className="bg-background border border-border hover:bg-destructive/10 hover:text-destructive">
+                                <FiX size={20} />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent><p>Close Book</p></TooltipContent>
+                    </Tooltip>
+                </TooltipProvider>
+            </div>
+        </div>
+    );
+};
