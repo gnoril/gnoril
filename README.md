@@ -16,9 +16,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gnoril/gnoril/releases/latest">Download</a> •
+  <a href="https://gnoril.com/download">Download</a> •
   <a href="https://gnoril.com">Website</a> •
   <a href="https://github.com/gnoril/gnoril-web">Self-Hosted Web Version</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache 2.0" /></a>
+  <a href="https://gnoril.com/download"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555.svg" alt="Platforms: macOS | Windows | Linux" /></a>
+  <img src="https://img.shields.io/badge/LLM-OpenAI--Compatible-10a37f.svg" alt="OpenAI Compatible" />
 </p>
 
 ## Why Gnoril?
