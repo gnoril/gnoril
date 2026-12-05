@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src/renderer/public/gnoril-light.png" />
-    <source media="(prefers-color-scheme: light)" srcset="src/renderer/public/gnoril.png" />
-    <img src="src/renderer/public/gnoril-light.png" alt="Gnoril Logo" width="96" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gnoril/gnoril/main/src/renderer/public/gnoril-light.png" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gnoril/gnoril/main/src/renderer/public/gnoril.png" />
+    <img src="https://raw.githubusercontent.com/gnoril/gnoril/main/src/renderer/public/gnoril.png" alt="Gnoril Logo" width="96" />
   </picture>
 </p>
 
