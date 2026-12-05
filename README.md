@@ -1,11 +1,15 @@
 <p align="center">
-  <img src="build/icon.png" alt="Gnoril" width="84" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/renderer/public/gnoril-light.png" />
+    <source media="(prefers-color-scheme: light)" srcset="src/renderer/public/gnoril.png" />
+    <img src="src/renderer/public/gnoril-light.png" alt="Gnoril Logo" width="96" />
+  </picture>
 </p>
 
 <h1 align="center">Gnoril</h1>
 
 <p align="center">
-  <strong>An AI-native EPUB & PDF desktop reader.</strong><br />
+  <strong>An AI-native EPUB &amp; PDF desktop reader.</strong><br />
   Read, highlight, take notes, and talk to your books — completely local-first.
 </p>
 
@@ -13,6 +17,10 @@
   <a href="https://github.com/gnoril/gnoril/releases/latest">Download</a> •
   <a href="https://gnoril.com">Website</a> •
   <a href="https://github.com/gnoril/gnoril-web">Self-Hosted Web Version</a>
+</p>
+
+<p align="center">
+  <img src="assets/gnoril-demo.gif" alt="Gnoril Demo" width="100%" />
 </p>
 
 ---
