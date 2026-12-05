@@ -1,36 +1,61 @@
-# Gnoril Desktop
+<p align="center">
+  <img src="build/icon.png" alt="Gnoril" width="84" />
+</p>
 
-Cross-platform local-first desktop app for reading EPUB and PDF books with an integrated AI reading companion. Built with Electron, React, TypeScript, SQLite (FTS5 + local vector search), and local ONNX embeddings — no Docker or Python required.
+<h1 align="center">Gnoril</h1>
 
-## Development
+<p align="center">
+  <strong>An AI-native EPUB & PDF desktop reader.</strong><br />
+  Read, highlight, take notes, and talk to your books — completely local-first.
+</p>
+
+<p align="center">
+  <a href="https://github.com/gnoril/gnoril/releases/latest">Download</a> •
+  <a href="https://gnoril.com">Website</a> •
+  <a href="https://github.com/gnoril/gnoril-web">Self-Hosted Web Version</a>
+</p>
+
+---
+
+## Why Gnoril?
+
+Reading deeply shouldn't mean copy-pasting passages into a browser tab or uploading your library to someone else's cloud. Gnoril puts a clean, distraction-free EPUB & PDF reader and a cited AI reading companion in one native desktop app.
+
+- **Your books stay on your machine.** Library files, highlights, notes, chat history, and search indexes live locally — no account, no cloud lock-in, no Docker.
+- **Ask questions with real citations.** Gnoril searches across chapters, exact passages, your highlights, and your notes, and cites the exact spots in the book.
+- **Reference anything as you chat.** Type `#` to pull in chapters or `@` to reference your highlights right from the chat bar.
+- **Bring your own AI.** Works with OpenAI, Anthropic-compatible endpoints, OpenRouter, or completely offline local models via Ollama and LM Studio.
+- **Distraction-free reading.** Clean light & dark modes, customizable typography, persistent reading progress, and fast EPUB & PDF rendering.
+
+## Download
+
+Grab the latest installer for your OS from [**Releases**](https://github.com/gnoril/gnoril/releases/latest):
+
+- **Linux**: `.AppImage` or `.deb`
+- **macOS**: `.dmg`
+- **Windows**: `.exe`
+
+### First-Time Setup
+
+1. Open Gnoril and drop in any `.epub` or `.pdf`.
+2. Gnoril indexes the book locally on your machine (first run downloads a small ~33 MB embedding model once).
+3. Open **Settings** to add your OpenAI-compatible API key — or point it at a local Ollama / LM Studio endpoint — and start chatting with your book.
+
+---
+
+## Building from Source
+
+Built with Electron, React, TypeScript, SQLite (FTS5 + local vector search), and local ONNX embeddings (`@huggingface/transformers`).
 
 ```bash
 npm install
 npx electron-builder install-app-deps
-npm run dev
+npm run dev       # Run in development
+npm run dist      # Package installer for your current OS
 ```
 
-> On Linux machines with CUDA 13+, set `ONNXRUNTIME_NODE_INSTALL_CUDA=skip` during `npm install` to use the built-in CPU ONNX runtime.
-
-## Build & Package
-
-```bash
-npm run typecheck
-npm run build
-npm run dist        # Build installer for current OS (AppImage, DMG, NSIS)
-```
-
-## Architecture
-
-- **Main process (`src/main/`)**:
-  - `db.ts`: Local SQLite database (WAL mode + FTS5 full-text index) stored in OS `userData/gnoril-data/`.
-  - `embeddings.ts`: Local ONNX embeddings (`Xenova/jina-embeddings-v2-small-en`, quantized) via `@huggingface/transformers`.
-  - `ingestion.ts`: EPUB (`jszip` + `cheerio`) and PDF (`pdfjs-dist`) parsing, chunking, and background indexing.
-  - `search.ts`: Hybrid cosine vector + FTS5 BM25 search with Reciprocal Rank Fusion (RRF).
-  - `agent.ts`: Multi-turn OpenAI-compatible tool-calling agent (10 book/reading/annotation tools, streaming citations).
-  - `localServer.ts`: Ephemeral `127.0.0.1` HTTP/SSE server bridging the React renderer.
-- **Renderer (`src/renderer/`)**: React 19 + Tailwind CSS + EPUB/PDF readers + streaming AI chat + Settings UI (BYOK OpenAI-compatible API key / local Ollama / LM Studio).
+> **Linux (CUDA 13+):** Set `ONNXRUNTIME_NODE_INSTALL_CUDA=skip` during `npm install` to use the built-in CPU ONNX runtime.
 
 ## License
 
-Apache-2.0
+Apache-2.0 — see [LICENSE](LICENSE).
