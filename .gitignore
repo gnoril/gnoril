@@ -1,0 +1,16 @@
+node_modules/
+dist/
+out/
+release/
+build/
+.env
+.env.*
+*.log
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.DS_Store
+.vscode/
+.idea/
+.opencode/
