@@ -70,13 +70,20 @@ function parseMultipartFile(
 export async function startLocalServer(): Promise<number> {
   let boundPort = 0;
 
+  const normalizeLocalUrl = (u?: string | null): string => {
+    if (!u) return '';
+    const m = u.match(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(\/uploads\/.+)$/i);
+    if (m) return m[1];
+    return u;
+  };
+
   const toPublicUrl = (u?: string | null): string => {
     if (!u) return '';
-    if (u.startsWith('http://') || u.startsWith('https://')) return u;
-    if (u.startsWith('/uploads/') && boundPort > 0) {
-      return `http://127.0.0.1:${boundPort}${u}`;
+    const normalized = normalizeLocalUrl(u);
+    if (normalized.startsWith('/uploads/') && boundPort > 0) {
+      return `http://127.0.0.1:${boundPort}${normalized}`;
     }
-    return u;
+    return normalized;
   };
 
   const server = http.createServer(async (req, res) => {
@@ -360,9 +367,9 @@ export async function startLocalServer(): Promise<number> {
             bookId,
             body.title || 'Untitled',
             body.author || 'Unknown Author',
-            body.file_url || '',
+            normalizeLocalUrl(body.file_url || ''),
             body.file_type || 'epub',
-            body.cover_image_url || ''
+            normalizeLocalUrl(body.cover_image_url || '')
           );
 
           // Kick off local ingestion asynchronously
