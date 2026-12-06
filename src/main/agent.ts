@@ -5,6 +5,7 @@ import { embedQuery } from './embeddings';
 import {
   hybridSearch,
   searchExactText,
+  searchLibrary,
   getChapterChunks,
   getChunksByRange,
   getPassageByProgress,
@@ -29,7 +30,9 @@ STRATEGY:
    - Expand surrounding context with get_chunks_by_range(start_chunk_id, end_chunk_id).
 3. For "what am I reading right now?" / "explain this passage":
    - Call get_current_reading_passage(window=3).
-4. Once you have gathered enough passages, STOP calling tools and answer concisely.`;
+4. For cross-book questions (e.g. "where else in my library...", "compare with my other books"):
+   - Call search_library(query) to search across all indexed books, highlights, and notes.
+5. Once you have gathered enough passages, STOP calling tools and answer concisely.`;
 
 const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
@@ -163,6 +166,28 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       name: 'list_user_books',
       description: 'List all books in the local library.',
       parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_library',
+      description: 'Cross-book hybrid search across all books, highlights, and notes in the user local library.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Search query across the entire library' },
+          book_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional list of book_ids to restrict search to',
+          },
+          top_k: { type: 'integer', description: 'Max book chunks to return (default 10, max 30)' },
+          include_annotations: { type: 'boolean', description: 'Include matching highlights (default true)' },
+          include_notes: { type: 'boolean', description: 'Include matching notes (default true)' },
+        },
+        required: ['query'],
+      },
     },
   },
 ];
@@ -344,6 +369,50 @@ export async function streamChatAgent(params: {
             });
             addChunks(hits);
             result = hits.length > 0 ? hits.map(formatChunk).join('\n\n') : `No exact matches for "${q}".`;
+            break;
+          }
+          case 'search_library': {
+            const q = args.query || params.userQuery;
+            const vec = await embedQuery(q);
+            const libRes = searchLibrary({
+              queryText: q,
+              queryVector: vec,
+              topK: Number(args.top_k || 10),
+              bookIds: Array.isArray(args.book_ids) ? args.book_ids : undefined,
+              includeAnnotations: args.include_annotations !== false,
+              includeNotes: args.include_notes !== false,
+            });
+            addChunks(libRes.chunks);
+            const sections: string[] = [];
+            if (libRes.chunks.length > 0) {
+              sections.push(
+                'Book Passages:\n' +
+                  libRes.chunks
+                    .map(
+                      (c) =>
+                        `[${c.book_title} (${c.book_author}) | Chunk ${c.chunk_id} | Chapter: ${c.chapter_name} | Score: ${c.score.toFixed(2)}]\n${c.text}`
+                    )
+                    .join('\n\n')
+              );
+            }
+            if (libRes.annotations.length > 0) {
+              sections.push(
+                'Matching Highlights:\n' +
+                  libRes.annotations
+                    .map(
+                      (a) =>
+                        `- [${a.book_title}${a.chapter_title ? ` / ${a.chapter_title}` : ''}]: "${a.text}"${a.note ? ` (Note: ${a.note})` : ''}`
+                    )
+                    .join('\n')
+              );
+            }
+            if (libRes.notes.length > 0) {
+              sections.push(
+                'Matching Notes:\n' +
+                  libRes.notes.map((n) => `- [${n.book_title}] ${n.title}: ${n.content}`).join('\n')
+              );
+            }
+            result = sections.length > 0 ? sections.join('\n\n') : `No matches found across library for "${q}".`;
             break;
           }
           case 'get_current_reading_passage': {

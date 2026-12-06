@@ -344,3 +344,235 @@ export function getEnrichedTOC(bookId: string): any[] {
       : item;
   });
 }
+
+export interface LibraryChunkHit extends RetrievedChunk {
+  book_id: string;
+  book_title: string;
+  book_author: string;
+}
+
+export interface LibraryAnnotationHit {
+  id: string;
+  book_id: string;
+  book_title: string;
+  book_author: string;
+  type: string;
+  color: string;
+  chapter_title: string;
+  text: string;
+  note: string;
+  created_at: string;
+}
+
+export interface LibraryNoteHit {
+  id: string;
+  book_id: string;
+  book_title: string;
+  book_author: string;
+  title: string;
+  content: string;
+  updated_at: string;
+}
+
+export interface LibrarySearchResult {
+  chunks: LibraryChunkHit[];
+  annotations: LibraryAnnotationHit[];
+  notes: LibraryNoteHit[];
+}
+
+function scoreTextMatch(haystack: string, queryLower: string, tokens: string[]): number {
+  const lower = (haystack || '').toLowerCase();
+  if (!lower) return 0;
+  let score = 0;
+  if (queryLower.length >= 2 && lower.includes(queryLower)) {
+    score += 5;
+  }
+  for (const t of tokens) {
+    if (lower.includes(t)) score += 1;
+  }
+  return score;
+}
+
+export function searchLibrary(params: {
+  queryText: string;
+  queryVector?: Float32Array;
+  topK?: number;
+  maxPerBook?: number;
+  bookIds?: string[];
+  includeAnnotations?: boolean;
+  includeNotes?: boolean;
+}): LibrarySearchResult {
+  const db = getDb();
+  const topK = Math.min(30, Math.max(1, params.topK || 10));
+  const bookIds = (params.bookIds || []).filter(Boolean);
+  const singleBook = bookIds.length === 1;
+  const maxPerBook = singleBook ? topK : Math.max(1, params.maxPerBook || 3);
+  const queryText = (params.queryText || '').trim();
+  const queryLower = queryText.toLowerCase();
+  const tokens = queryLower
+    .replace(/[^\w\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+    .slice(0, 10);
+
+  // Load book metadata lookup
+  const bookRows = db.prepare(`SELECT id, title, author FROM books`).all() as {
+    id: string;
+    title: string;
+    author: string;
+  }[];
+  const bookMap = new Map(bookRows.map((b) => [b.id, { title: b.title || 'Untitled', author: b.author || 'Unknown' }]));
+
+  // 1. Cross-book hybrid chunk search (Vector + FTS5 BM25 via RRF)
+  let chunkSql = `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, embedding FROM chunks`;
+  const chunkArgs: any[] = [];
+  if (bookIds.length > 0) {
+    const placeholders = bookIds.map(() => '?').join(', ');
+    chunkSql += ` WHERE book_id IN (${placeholders})`;
+    chunkArgs.push(...bookIds);
+  }
+
+  const allChunks = db.prepare(chunkSql).all(...chunkArgs) as ChunkRow[];
+  const byKey = new Map<string, ChunkRow>();
+  const vecScores: { key: string; score: number }[] = [];
+
+  for (const row of allChunks) {
+    const key = `${row.book_id}:${row.chunk_id}`;
+    byKey.set(key, row);
+    if (row.embedding && params.queryVector && params.queryVector.length > 0) {
+      const vec = bufferToFloat32(row.embedding);
+      vecScores.push({ key, score: cosineSimilarity(params.queryVector, vec) });
+    }
+  }
+  vecScores.sort((a, b) => b.score - a.score);
+
+  const bm25Order: string[] = [];
+  const ftsQuery = tokens.slice(0, 8).map((t) => `"${t}"`).join(' OR ');
+  if (ftsQuery) {
+    try {
+      let ftsSql = `SELECT book_id, chunk_id FROM chunks_fts WHERE chunks_fts MATCH ?`;
+      const ftsArgs: any[] = [ftsQuery];
+      if (bookIds.length > 0) {
+        const placeholders = bookIds.map(() => '?').join(', ');
+        ftsSql += ` AND book_id IN (${placeholders})`;
+        ftsArgs.push(...bookIds);
+      }
+      ftsSql += ` ORDER BY bm25(chunks_fts) LIMIT ?`;
+      ftsArgs.push(topK * 6);
+
+      const ftsRows = db.prepare(ftsSql).all(...ftsArgs) as { book_id: string; chunk_id: number }[];
+      for (const r of ftsRows) {
+        const key = `${r.book_id}:${r.chunk_id}`;
+        if (byKey.has(key)) bm25Order.push(key);
+      }
+    } catch {
+      // Ignore malformed FTS query
+    }
+  }
+
+  const rrfScores = new Map<string, number>();
+  const K = 60;
+  vecScores.slice(0, topK * 6).forEach((item, rank) => {
+    rrfScores.set(item.key, (rrfScores.get(item.key) || 0) + 1 / (K + rank + 1));
+  });
+  bm25Order.forEach((key, rank) => {
+    rrfScores.set(key, (rrfScores.get(key) || 0) + 1 / (K + rank + 1));
+  });
+
+  const vecMap = new Map(vecScores.map((v) => [v.key, v.score]));
+  const sortedKeys = Array.from(rrfScores.entries()).sort((a, b) => b[1] - a[1]);
+
+  const perBookCount = new Map<string, number>();
+  const chunks: LibraryChunkHit[] = [];
+  for (const [key, rrf] of sortedKeys) {
+    if (chunks.length >= topK) break;
+    const row = byKey.get(key);
+    if (!row) continue;
+    const count = perBookCount.get(row.book_id) || 0;
+    if (count >= maxPerBook) continue;
+    perBookCount.set(row.book_id, count + 1);
+
+    const meta = bookMap.get(row.book_id) || { title: 'Untitled', author: 'Unknown' };
+    const base = rowToRetrieved(row, vecMap.get(key) ?? rrf);
+    chunks.push({
+      ...base,
+      id: `${row.book_id}_chunk_${row.chunk_id}`,
+      book_id: row.book_id,
+      book_title: meta.title,
+      book_author: meta.author,
+    });
+  }
+
+  // 2. Highlights / annotations search
+  const annotations: LibraryAnnotationHit[] = [];
+  if (params.includeAnnotations !== false && tokens.length > 0) {
+    let annSql = `SELECT id, book_id, type, color, chapter_title, text, note, created_at FROM annotations`;
+    const annArgs: any[] = [];
+    if (bookIds.length > 0) {
+      const placeholders = bookIds.map(() => '?').join(', ');
+      annSql += ` WHERE book_id IN (${placeholders})`;
+      annArgs.push(...bookIds);
+    }
+    const annRows = db.prepare(annSql).all(...annArgs) as any[];
+    const scoredAnn = annRows
+      .map((a) => ({
+        row: a,
+        score: scoreTextMatch(`${a.text || ''} ${a.note || ''} ${a.chapter_title || ''}`, queryLower, tokens),
+      }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 10);
+
+    for (const { row: a } of scoredAnn) {
+      const meta = bookMap.get(a.book_id) || { title: 'Untitled', author: 'Unknown' };
+      annotations.push({
+        id: a.id,
+        book_id: a.book_id,
+        book_title: meta.title,
+        book_author: meta.author,
+        type: a.type || 'highlight',
+        color: a.color || 'yellow',
+        chapter_title: a.chapter_title || '',
+        text: a.text || '',
+        note: a.note || '',
+        created_at: a.created_at || '',
+      });
+    }
+  }
+
+  // 3. Standalone notes search
+  const notes: LibraryNoteHit[] = [];
+  if (params.includeNotes !== false && tokens.length > 0) {
+    let noteSql = `SELECT id, book_id, title, content, updated_at FROM notes`;
+    const noteArgs: any[] = [];
+    if (bookIds.length > 0) {
+      const placeholders = bookIds.map(() => '?').join(', ');
+      noteSql += ` WHERE book_id IN (${placeholders})`;
+      noteArgs.push(...bookIds);
+    }
+    const noteRows = db.prepare(noteSql).all(...noteArgs) as any[];
+    const scoredNotes = noteRows
+      .map((n) => ({
+        row: n,
+        score: scoreTextMatch(`${n.title || ''} ${n.content || ''}`, queryLower, tokens),
+      }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 10);
+
+    for (const { row: n } of scoredNotes) {
+      const meta = bookMap.get(n.book_id) || { title: 'Untitled', author: 'Unknown' };
+      notes.push({
+        id: n.id,
+        book_id: n.book_id,
+        book_title: meta.title,
+        book_author: meta.author,
+        title: n.title || 'Untitled',
+        content: n.content || '',
+        updated_at: n.updated_at || '',
+      });
+    }
+  }
+
+  return { chunks, annotations, notes };
+}
