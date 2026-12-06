@@ -4,6 +4,7 @@ import { fetchBooks, uploadFile, uploadFromPath, uploadFromUrl, createBook, dele
 import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
 import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
+import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
 import {
     FiBook,
     FiTrash2,
@@ -713,6 +714,7 @@ export function Library() {
                                 </div>
 
                                 <LLMSettingsSection />
+                                <MCPSettingsSection />
                             </div>
                         </div>
                     </div>

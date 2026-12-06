@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import path from 'path';
 import { getDb } from './db';
 import { startLocalServer } from './localServer';
+import { getMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
 
 let mainWindow: BrowserWindow | null = null;
 let apiPort = 0;
@@ -65,11 +66,21 @@ app.whenReady().then(async () => {
   getDb();
   apiPort = await startLocalServer();
   console.log(`[Gnoril] Local SQLite + AI backend listening on http://127.0.0.1:${apiPort}`);
+
+  const mcpCfg = getMcpConfig();
+  if (mcpCfg.enabled) {
+    await startMcpServer(mcpCfg.port);
+  }
+
   createWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  stopMcpServer().catch(() => {});
 });
 
 app.on('window-all-closed', () => {
