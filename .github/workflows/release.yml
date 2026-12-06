@@ -55,6 +55,7 @@ jobs:
           path: |
             release/*.AppImage
             release/*.deb
+            release/*.pacman
             release/*.dmg
             release/*.exe
             release/*.blockmap
