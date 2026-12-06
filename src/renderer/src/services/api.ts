@@ -255,6 +255,37 @@ export async function updateSettings(settings: Record<string, unknown>) {
 }
 
 // ============================================================================
+// Local MCP Server
+// ============================================================================
+
+export interface McpStatus {
+    enabled: boolean;
+    running: boolean;
+    port: number;
+    endpoint: string;
+    error: string | null;
+}
+
+export async function fetchMcpStatus(): Promise<McpStatus> {
+    const response = await fetchWithAuth('/mcp/status');
+    if (!response.ok) {
+        throw new Error('Failed to fetch MCP server status');
+    }
+    return response.json();
+}
+
+export async function updateMcpConfig(config: { enabled?: boolean; port?: number }): Promise<McpStatus> {
+    const response = await fetchWithAuth('/mcp/config', {
+        method: 'PUT',
+        body: JSON.stringify(config),
+    });
+    if (!response.ok) {
+        throw new Error('Failed to update MCP server config');
+    }
+    return response.json();
+}
+
+// ============================================================================
 // Chat (Placeholder - endpoints need verification)
 // ============================================================================
 
