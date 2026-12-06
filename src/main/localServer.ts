@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { getDb, getUploadsDir } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
+import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
 
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -126,6 +127,20 @@ export async function startLocalServer(): Promise<number> {
           used_tokens: 0,
           allowed_tokens: 999999999,
         });
+      }
+
+      // Local MCP Server status & live toggle
+      if (req.method === 'GET' && pathname === '/mcp/status') {
+        return sendJson(req, res, 200, getMcpStatus());
+      }
+      if ((req.method === 'PUT' || req.method === 'POST') && (pathname === '/mcp/config' || pathname === '/mcp/toggle')) {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const nextCfg = saveMcpConfig({
+          enabled: body.enabled,
+          port: body.port,
+        });
+        const status = nextCfg.enabled ? await startMcpServer(nextCfg.port) : await stopMcpServer();
+        return sendJson(req, res, 200, status);
       }
 
       // Settings
