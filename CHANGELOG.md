@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.2.3] - 2026-12-11
+
+### Fixed
+- Fixed macOS and Windows release builds failing on native module rebuild (`better-sqlite3` node-gyp). Release CI now uses the prebuilt binaries shipped with the package and no longer recompiles native modules.
+
 ## [0.2.1] - 2026-12-06
 
 ### Fixed
