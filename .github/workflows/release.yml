@@ -35,7 +35,9 @@ jobs:
       - name: Install dependencies
         env:
           ONNXRUNTIME_NODE_INSTALL_CUDA: skip
-        run: npm ci
+        run: |
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
 
       - name: Rebuild native modules for Electron
         env:
