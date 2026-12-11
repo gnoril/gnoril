@@ -54,6 +54,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         }
     };
 
+    // Focus the textarea (caret at end) when the input mounts - i.e. when the chat opens or
+    // when it comes back after the @/# picker - and again when it becomes enabled after sending.
+    useEffect(() => {
+        const el = textareaRef.current;
+        if (!el || disabled) return;
+        el.focus();
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+    }, [disabled]);
+
     // Auto-resize textarea
     useEffect(() => {
         if (textareaRef.current) {
