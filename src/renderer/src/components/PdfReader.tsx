@@ -435,9 +435,8 @@ export default function PdfReader({
                     user-select: text;
                 }
 
-                /* Dark mode filter for the page content */
-                :global(.dark) .react-pdf__Page__canvas,
-                :global(.dark) .react-pdf__Page__textContent {
+                /* Dark mode: invert the rendered page only (text layer is transparent, so no filter there) */
+                .dark .react-pdf__Page__canvas {
                    filter: invert(1) hue-rotate(180deg) contrast(1.5);
                 }
                 
@@ -462,10 +461,6 @@ export default function PdfReader({
                     color: transparent !important;
                 }
 
-                :global(.dark) .react-pdf__Page__textContent {
-                    mix-blend-mode: screen;
-                }
-                
                 /* Hide default scrollbars */
                 .scrollbar-hide::-webkit-scrollbar {
                     display: none;
