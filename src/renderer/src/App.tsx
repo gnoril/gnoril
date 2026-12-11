@@ -11,8 +11,6 @@ function App() {
 
   useEffect(() => {
     checkAuth();
-    // Clear dark mode initially (handled by pages)
-    document.documentElement.classList.remove('dark');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -11,6 +11,12 @@
     href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300..700&family=Inter:wght@300..900&family=Merriweather:wght@300;400;700;900&display=swap"
     rel="stylesheet">
   <title>Gnoril</title>
+  <script>
+    // Apply saved theme before first paint to avoid a light/dark flash on startup
+    try {
+      if (localStorage.getItem('gnoril-theme') === 'dark') document.documentElement.classList.add('dark');
+    } catch (e) { }
+  </script>
 </head>
 
 <body>
