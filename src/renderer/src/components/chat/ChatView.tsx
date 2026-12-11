@@ -302,6 +302,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             message={msg}
                             onTagClick={handleTagClick}
                             getTooltip={getTagTooltip}
+                            onNavigate={onNavigate}
                         />
                     ))
                 )}

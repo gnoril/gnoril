@@ -318,11 +318,19 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                                 // Extract useful info from metadata without storing the massive JSON
                                 const newRefs = data.references.map((ref: any) => {
                                     let text = '';
+                                    let location: string | undefined;
                                     try {
                                         if (ref.metadata_json) {
                                             const meta = JSON.parse(ref.metadata_json);
                                             // Extract a text snippet (first 100 chars)
                                             if (meta.text) text = meta.text.substring(0, 150) + (meta.text.length > 150 ? '...' : '');
+                                            // Where to jump when the citation is clicked
+                                            const coords = meta.coordinates || {};
+                                            if (Array.isArray(coords.page_range) && coords.page_range[0]) {
+                                                location = `page_${coords.page_range[0]}`;
+                                            } else if (coords.epub_cfi_start) {
+                                                location = coords.epub_cfi_start;
+                                            }
                                         }
                                     } catch (e) {
                                         // Ignore metadata parse error
@@ -331,6 +339,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                                         id: ref.id,
                                         score: ref.score,
                                         text: text,
+                                        location,
                                     };
                                 });
 

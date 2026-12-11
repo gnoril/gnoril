@@ -14,7 +14,7 @@ export interface Message {
     content: string;
     refs?: Record<string, string>;
     segments?: { text: string; cfiRange: string }[];
-    references?: { id: string; text: string; score: number }[];
+    references?: { id: string; text: string; score: number; location?: string }[];
     createdAt?: number;
 }
 

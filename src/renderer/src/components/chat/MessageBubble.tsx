@@ -5,7 +5,10 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
 
 // Minimal collapsible sources display
-const SourcesSection: React.FC<{ references: { id: string; text: string; score: number }[] }> = ({ references }) => {
+const SourcesSection: React.FC<{
+    references: { id: string; text: string; score: number; location?: string }[];
+    onNavigate?: (location: string) => void;
+}> = ({ references, onNavigate }) => {
     const [expanded, setExpanded] = useState(false);
 
     return (
@@ -26,9 +29,14 @@ const SourcesSection: React.FC<{ references: { id: string; text: string; score: 
                             key={ref.id || idx}
                             className="group relative"
                         >
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] bg-white/5 text-foreground/60 border border-white/5 hover:bg-white/10 hover:text-foreground/80 transition-colors cursor-default">
+                            <button
+                                type="button"
+                                disabled={!ref.location || !onNavigate}
+                                onClick={() => ref.location && onNavigate?.(ref.location)}
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] bg-white/5 text-foreground/60 border border-white/5 hover:bg-white/10 hover:text-foreground/80 transition-colors ${ref.location && onNavigate ? 'cursor-pointer' : 'cursor-default'}`}
+                            >
                                 [{idx + 1}]
-                            </span>
+                            </button>
                             {/* Tooltip on hover */}
                             {ref.text && (
                                 <div className="absolute bottom-full left-0 mb-1 hidden group-hover:block z-50 w-64 max-w-xs">
@@ -49,12 +57,14 @@ interface MessageBubbleProps {
     message: Message;
     onTagClick: (tag: string, refs?: Record<string, string>) => void;
     getTooltip: (tag: string, refs?: Record<string, string>) => React.ReactNode;
+    onNavigate?: (location: string) => void;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
     message,
     onTagClick,
-    getTooltip
+    getTooltip,
+    onNavigate
 }) => {
     const isUser = message.role === 'user';
 
@@ -108,7 +118,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
                             {/* References/Sources Section - Minimal collapsible design */}
                             {message.references && message.references.length > 0 && (
-                                <SourcesSection references={message.references} />
+                                <SourcesSection references={message.references} onNavigate={onNavigate} />
                             )}
                         </>
                     )}
