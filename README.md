@@ -1,27 +1,11 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gnoril/gnoril/main/src/renderer/public/gnoril-light.png" />
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gnoril/gnoril/main/src/renderer/public/gnoril.png" />
-    <img src="https://raw.githubusercontent.com/gnoril/gnoril/main/src/renderer/public/gnoril.png" alt="Gnoril Logo" width="96" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/4db28d2a-d34c-4e0e-8e4c-b4dade6fadf2">
+    <source media="(prefers-color-scheme: light)" srcset="https://github.com/user-attachments/assets/de84d880-cfc1-4411-a4d5-e5b064889c59">
+    <img alt="image" src="https://github.com/user-attachments/assets/de84d880-cfc1-4411-a4d5-e5b064889c59" width="1200">
   </picture>
 </p>
 
-<p align="center">
-  <img src="assets/gnoril-demo.gif" alt="Gnoril Demo" width="100%" />
-</p>
-
-<p align="center">
-  <strong>An AI-native EPUB &amp; PDF desktop reader.</strong><br />
-  Read, highlight, take notes, and talk to your books — completely local-first.
-</p>
-
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache 2.0" /></a>
-  <a href="https://gnoril.com/download"><img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555.svg" alt="Platforms: macOS | Windows | Linux" /></a>
-  <img src="https://img.shields.io/badge/LLM-OpenAI--Compatible-10a37f.svg" alt="OpenAI Compatible" />
-</p>
-
-## Why Gnoril?
 
 Reading deeply shouldn't mean copy-pasting passages into a browser tab or uploading your library to someone else's cloud. Gnoril puts a clean, distraction-free EPUB & PDF reader and a cited AI reading companion in one native desktop app.
 
