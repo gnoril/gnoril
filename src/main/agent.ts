@@ -221,6 +221,11 @@ export async function streamChatAgent(params: {
   sessionId: string;
   bookId: string;
   userQuery: string;
+  /** Client-generated ids so the renderer and DB agree on message identity (prevents duplicates on refetch). */
+  userMessageId?: string;
+  userMessageText?: string;
+  userRefsJson?: string;
+  assistantMessageId?: string;
   onDelta: (delta: string) => void;
   onReferences: (refs: { id: string; score: number; metadata_json: string }[]) => void;
 }): Promise<void> {
@@ -239,9 +244,21 @@ export async function streamChatAgent(params: {
   const progress = db.prepare(`SELECT * FROM reading_progress WHERE book_id = ?`).get(params.bookId) as any;
   const historyRows = params.sessionId
     ? (db
-        .prepare(`SELECT role, content FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC LIMIT 20`)
+        .prepare(`SELECT role, content FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 20`)
         .all(params.sessionId) as { role: string; content: string }[])
     : [];
+
+  // Persist the user's message (after reading history so it isn't duplicated in the prompt)
+  if (params.sessionId && params.userMessageId) {
+    db.prepare(
+      `INSERT OR IGNORE INTO chat_messages (id, session_id, role, content, refs_json) VALUES (?, ?, 'user', ?, ?)`
+    ).run(
+      params.userMessageId,
+      params.sessionId,
+      params.userMessageText ?? params.userQuery,
+      params.userRefsJson || '[]'
+    );
+  }
 
   const agentMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     { role: 'system', content: SYSTEM_PROMPT },
@@ -544,7 +561,7 @@ Answer the user's question grounded strictly in the provided book passages when 
 
   // Persist assistant response
   if (params.sessionId && fullResponse) {
-    const msgId = crypto.randomUUID();
+    const msgId = params.assistantMessageId || crypto.randomUUID();
     db.prepare(`INSERT INTO chat_messages (id, session_id, role, content, refs_json) VALUES (?, ?, 'assistant', ?, ?)`).run(
       msgId,
       params.sessionId,

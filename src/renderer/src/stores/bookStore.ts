@@ -726,9 +726,9 @@ export const useBookStore = create<BookStore>((set, get) => ({
                     // but usually backend doesn't return streaming state.
                     // For now, simple append of local-only to backend result.
                     // Sort by createdAt to ensure correct order.
-                    const mergedMessages = [...messages, ...localOnlyMessages].sort((a, b) =>
-                        (a.createdAt || 0) - (b.createdAt || 0)
-                    );
+                    // Backend rows are already ordered (created_at, rowid); pending local-only
+                    // messages (e.g. currently streaming) always belong at the end.
+                    const mergedMessages = [...messages, ...localOnlyMessages];
 
                     updatedSessions[sessionIndex] = {
                         ...updatedSessions[sessionIndex],

@@ -526,7 +526,7 @@ export async function startLocalServer(): Promise<number> {
         }
         if (isMessages && req.method === 'GET') {
           const messages = db
-            .prepare(`SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC`)
+            .prepare(`SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`)
             .all(sessionId);
           return sendJson(req, res, 200, { messages });
         }
@@ -556,6 +556,10 @@ export async function startLocalServer(): Promise<number> {
             sessionId: body.session_id || '',
             bookId: body.book_id || '',
             userQuery: body.query || body.user_query || body.message || '',
+            userMessageId: body.user_message_id,
+            userMessageText: body.user_message_text,
+            userRefsJson: body.user_refs_json,
+            assistantMessageId: body.assistant_message_id,
             onDelta: (delta) => {
               res.write(`data: ${JSON.stringify({ delta })}\n\n`);
             },

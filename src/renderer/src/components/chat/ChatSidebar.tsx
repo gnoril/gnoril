@@ -260,7 +260,11 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                 body: JSON.stringify({
                     session_id: activeId,
                     book_id: effectiveBookId,
-                    query: fullQuery
+                    query: fullQuery,
+                    user_message_id: userMsg.id,
+                    user_message_text: text,
+                    user_refs_json: JSON.stringify(refs || {}),
+                    assistant_message_id: assistantMsgId
                 })
             });
 
