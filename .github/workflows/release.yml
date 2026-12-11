@@ -39,11 +39,6 @@ jobs:
           npm ci --ignore-scripts
           node node_modules/electron/install.js
 
-      - name: Rebuild native modules for Electron
-        env:
-          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
-        run: npx electron-builder install-app-deps
-
       - name: Typecheck
         run: npm run typecheck
 

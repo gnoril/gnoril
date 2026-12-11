@@ -86,6 +86,7 @@
   "build": {
     "appId": "com.gnoril.desktop",
     "productName": "Gnoril",
+    "npmRebuild": false,
     "directories": {
       "buildResources": "build",
       "output": "release"
