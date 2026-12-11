@@ -2,6 +2,16 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.2.4] - 2026-12-11
+
+### Fixed
+- Fixed raw `<br>` tags and unstyled table output in AI chat markdown responses.
+- Made inline citations (`【n】` and `[n]`) clickable to jump directly to cited book pages.
+- Prevented duplicate/lost chat history across sessions and page reloads by synchronizing message IDs with the backend.
+- Fixed dark mode theme flashing on startup by applying the theme prior to first paint.
+- Fixed dark mode canvas styling and scoped text selection shadow in the PDF reader.
+- Fixed chat input cursor focus loss on mention selection and auto-focused chat input when opening the chat sidebar.
+
 ## [0.2.3] - 2026-12-11
 
 ### Fixed
