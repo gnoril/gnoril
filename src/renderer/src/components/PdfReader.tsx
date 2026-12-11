@@ -441,15 +441,15 @@ export default function PdfReader({
                    filter: invert(1) hue-rotate(180deg) contrast(1.5);
                 }
                 
-                /* Text Selection Highlight - Blue */
-                ::selection {
-                    background: rgba(59, 130, 246, 0.5) !important; /* Blue-500 equivalent */
-                    color: white;
+                /* Text Selection Highlight - Blue (scoped to PDF text layer, light so overlapping spans don't stack into a dark shadow) */
+                .react-pdf__Page__textContent ::selection {
+                    background: rgba(59, 130, 246, 0.25) !important;
+                    color: transparent;
                 }
                 
-                ::-moz-selection {
-                    background: rgba(59, 130, 246, 0.5) !important;
-                    color: white;
+                .react-pdf__Page__textContent ::-moz-selection {
+                    background: rgba(59, 130, 246, 0.25) !important;
+                    color: transparent;
                 }
                 
                 /* Ensure text layer aligns perfectly and is invisible but selectable */
