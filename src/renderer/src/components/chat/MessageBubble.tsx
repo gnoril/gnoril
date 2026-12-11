@@ -103,7 +103,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                         />
                     ) : (
                         <>
-                            <MarkdownRenderer content={message.content} />
+                            <MarkdownRenderer content={message.content} references={message.references} onNavigate={onNavigate} />
                             {message.isStreaming && (
                                 <>
                                     <style>

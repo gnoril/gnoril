@@ -1,3 +1,4 @@
+import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -7,20 +8,67 @@ import { TikzRenderer } from './TikzRenderer';
 
 interface MarkdownRendererProps {
     content: string;
+    /** Sources for the message, in citation order ([1] = references[0]) */
+    references?: { location?: string }[];
+    onNavigate?: (location: string) => void;
 }
 
-export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
+// Matches raw <br> tags (react-markdown doesn't render raw HTML) and 【n】 citations
+const INLINE_TOKENS = /(<br\s*\/?>|【\d+】)/gi;
+
+export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, references, onNavigate }) => {
+    // Turn <br> into real line breaks and 【n】 into clickable citation chips
+    const enrich = (children: React.ReactNode): React.ReactNode =>
+        React.Children.map(children, (child) => {
+            if (typeof child !== 'string') return child;
+            return child.split(INLINE_TOKENS).map((part, i) => {
+                if (/^<br\s*\/?>$/i.test(part)) return <br key={i} />;
+                const cite = /^【(\d+)】$/.exec(part);
+                if (cite) {
+                    const n = parseInt(cite[1], 10);
+                    const location = references?.[n - 1]?.location;
+                    const clickable = !!location && !!onNavigate;
+                    return (
+                        <button
+                            key={i}
+                            type="button"
+                            disabled={!clickable}
+                            onClick={() => location && onNavigate?.(location)}
+                            title={clickable ? `Go to source ${n}` : `Source ${n}`}
+                            className={`inline-flex items-center align-baseline mx-0.5 px-1.5 rounded-full text-[10px] bg-white/5 text-foreground/60 border border-white/10 transition-colors ${clickable ? 'cursor-pointer hover:bg-white/10 hover:text-foreground/90' : 'cursor-default'}`}
+                        >
+                            {n}
+                        </button>
+                    );
+                }
+                return part;
+            });
+        });
+
     return (
         <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={[rehypeKatex]}
             components={{
                 // Compact spacing for paragraphs
-                p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
+                p: ({ children }) => <p className="mb-1 last:mb-0">{enrich(children)}</p>,
                 // Lists
                 ul: ({ children }) => <ul className="list-disc list-inside mb-1 ml-2">{children}</ul>,
                 ol: ({ children }) => <ol className="list-decimal list-inside mb-1 ml-2">{children}</ol>,
-                li: ({ children }) => <li className="mb-0.5">{children}</li>,
+                li: ({ children }) => <li className="mb-0.5">{enrich(children)}</li>,
+                // Tables
+                table: ({ children }) => (
+                    <div className="overflow-x-auto my-2">
+                        <table className="w-full border-collapse text-xs">{children}</table>
+                    </div>
+                ),
+                thead: ({ children }) => <thead className="bg-white/5">{children}</thead>,
+                th: ({ children }) => (
+                    <th className="border border-white/10 px-2 py-1 text-left font-semibold align-top">{enrich(children)}</th>
+                ),
+                td: ({ children }) => (
+                    <td className="border border-white/10 px-2 py-1 align-top">{enrich(children)}</td>
+                ),
                 // Code blocks - detect tikz language for diagram rendering
                 code: ({ className, children, ...props }) => {
                     const match = /language-(\w+)/.exec(className || '');
@@ -47,7 +95,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
                 // Blockquotes
                 blockquote: ({ children }) => (
                     <blockquote className="border-l-2 border-primary/50 pl-2 italic opacity-80 mb-1">
-                        {children}
+                        {enrich(children)}
                     </blockquote>
                 ),
                 // Links
@@ -57,9 +105,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
                     </a>
                 ),
                 // Strong/Bold
-                strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                strong: ({ children }) => <strong className="font-semibold">{enrich(children)}</strong>,
                 // Emphasis/Italic
-                em: ({ children }) => <em className="italic">{children}</em>,
+                em: ({ children }) => <em className="italic">{enrich(children)}</em>,
             }}
         >
             {content ?? ''}
