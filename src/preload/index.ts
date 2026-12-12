@@ -14,4 +14,18 @@ contextBridge.exposeInMainWorld('gnorilDesktop', {
       return '';
     }
   },
+  updater: {
+    getState: () => ipcRenderer.invoke('gnoril:updater-get-state'),
+    setAutoUpdate: (enabled: boolean) => ipcRenderer.invoke('gnoril:updater-set-auto', enabled),
+    checkForUpdates: () => ipcRenderer.invoke('gnoril:updater-check'),
+    downloadUpdate: () => ipcRenderer.invoke('gnoril:updater-download'),
+    installUpdate: () => ipcRenderer.invoke('gnoril:updater-install'),
+    onStatus: (callback: (status: any) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, status: any) => callback(status);
+      ipcRenderer.on('gnoril:updater-status', listener);
+      return () => {
+        ipcRenderer.removeListener('gnoril:updater-status', listener);
+      };
+    },
+  },
 });

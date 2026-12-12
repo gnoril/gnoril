@@ -45,6 +45,7 @@
     "cheerio": "^1.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "electron-updater": "^6.8.11",
     "epubjs": "^0.3.93",
     "jszip": "^3.10.1",
     "katex": "^0.16.27",

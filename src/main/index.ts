@@ -3,6 +3,7 @@ import path from 'path';
 import { getDb } from './db';
 import { startLocalServer } from './localServer';
 import { getMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
+import { initUpdater } from './updater';
 
 let mainWindow: BrowserWindow | null = null;
 let apiPort = 0;
@@ -73,6 +74,7 @@ app.whenReady().then(async () => {
   }
 
   createWindow();
+  initUpdater(() => mainWindow);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

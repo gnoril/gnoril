@@ -5,6 +5,7 @@ import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
 import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
 import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
+import { UpdateSettingsSection } from '@/components/settings/UpdateSettingsSection';
 import {
     FiBook,
     FiTrash2,
@@ -715,6 +716,7 @@ export function Library() {
 
                                 <LLMSettingsSection />
                                 <MCPSettingsSection />
+                                <UpdateSettingsSection />
                             </div>
                         </div>
                     </div>
