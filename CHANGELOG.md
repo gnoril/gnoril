@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.2.5] - 2026-12-12
+
+### Added
+- Added in-app auto-update support (`electron-updater`) with an **Automatic updates** toggle and **Check for Updates** / **Restart & Update** controls in Settings.
+
 ## [0.2.4] - 2026-12-11
 
 ### Fixed
