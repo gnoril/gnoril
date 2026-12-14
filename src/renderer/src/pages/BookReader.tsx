@@ -1,6 +1,6 @@
 
 import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import EpubReader from '@/components/EpubReader';
 import PdfReader from '@/components/PdfReader';
 import { fetchBook, fetchBooks } from '@/services/api';
@@ -100,9 +100,9 @@ export function BookReader() {
     }, [location.pathname]);
 
     // Navigation handlers
-    const handleClose = () => {
+    const handleClose = useCallback(() => {
         navigate('/');
-    };
+    }, [navigate]);
 
     const handleSwitchBook = (newBookId: string, context?: { type: 'note' | 'highlight'; id?: string }) => {
         if (context?.type === 'highlight') {

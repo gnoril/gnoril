@@ -125,6 +125,10 @@ export default function EpubReader({
     const [activeAnnotation, setActiveAnnotation] = useState<ActiveAnnotationState | null>(null);
     const [bookKey, setBookKey] = useState<string>('');
     const bookKeyRef = useRef('');
+    const onCloseRef = useRef(onClose);
+    useEffect(() => {
+        onCloseRef.current = onClose;
+    }, [onClose]);
 
     // Zustand store hooks for persistence
     const {
@@ -994,7 +998,7 @@ export default function EpubReader({
             }
             if (e.key === 'ArrowLeft') newRendition.prev();
             if (e.key === 'ArrowRight') newRendition.next();
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape') onCloseRef.current();
         };
 
         window.addEventListener('keyup', handleKeyPress);
@@ -1009,7 +1013,7 @@ export default function EpubReader({
                 viewerRef.current.innerHTML = '';
             }
         };
-    }, [data, onClose, settings.flow, settings.spread, renderHighlightUnderlays]);
+    }, [data, settings.flow, settings.spread, renderHighlightUnderlays]);
 
     // Reset restoration state when switching books
     useEffect(() => {
