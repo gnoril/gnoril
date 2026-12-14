@@ -725,18 +725,86 @@ export default function EpubReader({
         return [];
     };
 
+    const normalizeEpubPath = (path: string): string => {
+        let decoded = path;
+        try {
+            decoded = decodeURI(path);
+        } catch {
+            // Keep original path if URI decoding fails
+        }
+        const parts = decoded.replace(/\\/g, '/').split('/');
+        const stack: string[] = [];
+        for (const part of parts) {
+            if (!part || part === '.') continue;
+            if (part === '..') {
+                stack.pop();
+            } else {
+                stack.push(part);
+            }
+        }
+        return stack.join('/');
+    };
+
+    const resolveSpineItem = (book: Book | null, href: string) => {
+        if (!book || !href) return null;
+        const hashIdx = href.indexOf('#');
+        const rawPath = hashIdx >= 0 ? href.slice(0, hashIdx) : href;
+        if (!rawPath) return null;
+
+        const direct = book.spine.get(rawPath);
+        if (direct) return direct;
+
+        const spineItems: Array<{ index: number; href?: string; canonical?: string }> =
+            (book.spine as any)?.spineItems || [];
+        const normTarget = normalizeEpubPath(rawPath);
+        if (!normTarget) return null;
+
+        // 1. Exact normalized match against item.href or item.canonical
+        for (const item of spineItems) {
+            const normHref = item.href ? normalizeEpubPath(item.href) : '';
+            const normCanonical = item.canonical ? normalizeEpubPath(item.canonical) : '';
+            if (normHref === normTarget || normCanonical === normTarget) {
+                return item;
+            }
+        }
+
+        // 2. Path-segment suffix match (e.g., "ch01.xhtml" vs "Text/ch01.xhtml" or "OEBPS/Text/ch01.xhtml")
+        for (const item of spineItems) {
+            const normHref = item.href ? normalizeEpubPath(item.href) : '';
+            if (!normHref) continue;
+            if (normHref.endsWith(`/${normTarget}`) || normTarget.endsWith(`/${normHref}`)) {
+                return item;
+            }
+        }
+
+        return null;
+    };
+
     const getSpineIndexByHref = (href: string) => {
-        if (!_book) return -1;
-        const cleanHref = href.split('#')[0];
-        const item = _book.spine.get(cleanHref);
+        const item = resolveSpineItem(_book, href);
         return item ? item.index : -1;
     };
 
     const handleTOCNavigate = (href: string) => {
-        if (rendition) {
-            rendition.display(href);
-            setIsSidebarOpen(false);
-        }
+        if (!rendition) return;
+
+        const hashIdx = href.indexOf('#');
+        const fragment = hashIdx >= 0 ? href.slice(hashIdx) : '';
+        const spineItem = resolveSpineItem(_book, href);
+        const resolvedTarget = spineItem?.href ? `${spineItem.href}${fragment}` : href;
+
+        rendition.display(resolvedTarget).catch((err) => {
+            console.warn('TOC navigation failed for target, trying fallback:', resolvedTarget, err);
+            if (spineItem) {
+                const fallback = spineItem.href && resolvedTarget !== spineItem.href
+                    ? spineItem.href
+                    : String(spineItem.index);
+                rendition.display(fallback).catch((fallbackErr) => {
+                    console.warn('TOC fallback navigation failed:', fallback, fallbackErr);
+                });
+            }
+        });
+        setIsSidebarOpen(false);
     };
 
     useEffect(() => {
