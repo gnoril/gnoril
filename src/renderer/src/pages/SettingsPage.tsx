@@ -1,0 +1,142 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { FiArrowLeft, FiCheck, FiCpu, FiRefreshCw, FiServer, FiSun } from 'react-icons/fi';
+import { THEME_PALETTES, applyThemePalette, getActivePalette, ThemePalette } from '@/lib/themes';
+import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
+import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
+import { UpdateSettingsSection } from '@/components/settings/UpdateSettingsSection';
+
+type SettingsTab = 'appearance' | 'ai' | 'mcp' | 'updates';
+
+const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'appearance', label: 'Appearance', icon: FiSun },
+    { id: 'ai', label: 'AI & Models', icon: FiCpu },
+    { id: 'mcp', label: 'MCP Server', icon: FiServer },
+    { id: 'updates', label: 'Updates', icon: FiRefreshCw },
+];
+
+export function SettingsPage() {
+    const navigate = useNavigate();
+    const [activePaletteId, setActivePaletteId] = useState<string>(() => getActivePalette().id);
+    const handleSelectPalette = (palette: ThemePalette) => {
+        applyThemePalette(palette.id);
+        setActivePaletteId(palette.id);
+    };
+    const lightPalettes = THEME_PALETTES.filter((p) => p.mode === 'light');
+    const darkPalettes = THEME_PALETTES.filter((p) => p.mode === 'dark');
+    const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+
+    return (
+        <div className="min-h-screen bg-background text-foreground flex flex-col">
+            <header className="border-b border-border/50 px-6 py-4 flex items-center gap-4">
+                <button
+                    onClick={() => navigate('/')}
+                    className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                    title="Back to Library"
+                >
+                    <FiArrowLeft className="w-4 h-4" />
+                </button>
+                <div>
+                    <h1 className="text-lg font-semibold">Settings</h1>
+                    <p className="text-xs text-muted-foreground">Manage appearance, AI providers, MCP server, and updates</p>
+                </div>
+            </header>
+
+            <div className="flex-1 max-w-4xl w-full mx-auto px-6 py-8 flex flex-col md:flex-row gap-8">
+                <nav className="w-full md:w-52 flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0 flex-shrink-0">
+                    {TABS.map(({ id, label, icon: Icon }) => {
+                        const isActive = activeTab === id;
+                        return (
+                            <button
+                                key={id}
+                                onClick={() => setActiveTab(id)}
+                                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                                    isActive
+                                        ? 'bg-muted text-foreground'
+                                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                                }`}
+                            >
+                                <Icon className="w-4 h-4 flex-shrink-0" />
+                                <span>{label}</span>
+                            </button>
+                        );
+                    })}
+                </nav>
+
+                <main className="flex-1 min-w-0">
+                    {activeTab === 'appearance' && (
+                        <div className="space-y-6">
+                            <div>
+                                <h2 className="text-sm font-medium mb-3 text-muted-foreground uppercase tracking-wider text-[11px]">Light Themes</h2>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    {lightPalettes.map((palette) => {
+                                        const selected = activePaletteId === palette.id;
+                                        return (
+                                            <button
+                                                key={palette.id}
+                                                onClick={() => handleSelectPalette(palette)}
+                                                className={`text-left p-3 rounded-xl border transition-all ${
+                                                    selected
+                                                        ? 'border-primary ring-1 ring-primary bg-muted/40'
+                                                        : 'border-border/60 hover:border-border bg-card/50'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-1.5 mb-2.5">
+                                                    {palette.swatches.map((hex, i) => (
+                                                        <span
+                                                            key={i}
+                                                            className="w-4 h-4 rounded-full border border-black/10"
+                                                            style={{ backgroundColor: hex }}
+                                                        />
+                                                    ))}
+                                                    {selected && <FiCheck className="w-3.5 h-3.5 ml-auto text-primary" />}
+                                                </div>
+                                                <p className="text-xs font-medium truncate">{palette.name}</p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div>
+                                <h2 className="text-sm font-medium mb-3 text-muted-foreground uppercase tracking-wider text-[11px]">Dark Themes</h2>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    {darkPalettes.map((palette) => {
+                                        const selected = activePaletteId === palette.id;
+                                        return (
+                                            <button
+                                                key={palette.id}
+                                                onClick={() => handleSelectPalette(palette)}
+                                                className={`text-left p-3 rounded-xl border transition-all ${
+                                                    selected
+                                                        ? 'border-primary ring-1 ring-primary bg-muted/40'
+                                                        : 'border-border/60 hover:border-border bg-card/50'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-1.5 mb-2.5">
+                                                    {palette.swatches.map((hex, i) => (
+                                                        <span
+                                                            key={i}
+                                                            className="w-4 h-4 rounded-full border border-white/10"
+                                                            style={{ backgroundColor: hex }}
+                                                        />
+                                                    ))}
+                                                    {selected && <FiCheck className="w-3.5 h-3.5 ml-auto text-primary" />}
+                                                </div>
+                                                <p className="text-xs font-medium truncate">{palette.name}</p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'ai' && <LLMSettingsSection />}
+                    {activeTab === 'mcp' && <MCPSettingsSection />}
+                    {activeTab === 'updates' && <UpdateSettingsSection />}
+                </main>
+            </div>
+        </div>
+    );
+}

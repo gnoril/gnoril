@@ -3,9 +3,6 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { fetchBooks, uploadFile, uploadFromPath, uploadFromUrl, createBook, deleteBook, fetchProcessingJobs, type ProcessingJob } from '@/services/api';
 import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
-import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
-import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
-import { UpdateSettingsSection } from '@/components/settings/UpdateSettingsSection';
 import {
     FiBook,
     FiTrash2,
@@ -57,7 +54,6 @@ export function Library() {
         if (path.includes('/processing')) return 'processing';
         return 'library';
     }, [location.pathname]);
-    const [showSettings, setShowSettings] = useState(false);
     const [theme, setTheme] = useState<'light' | 'dark'>('dark');
     // Sidebar collapse state
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
@@ -444,7 +440,7 @@ export function Library() {
                         {!isSidebarCollapsed && <span className="flex-1 text-left">Upload</span>}
                     </button>
                     <button
-                        onClick={() => setShowSettings(true)}
+                        onClick={() => navigate('/settings')}
                         className={`w-full flex items-center gap-2 px-2 py-1.5 text-muted-foreground hover:bg-muted/50 hover:text-foreground rounded-md transition-colors text-xs font-medium ${isSidebarCollapsed ? 'justify-center px-0' : ''}`}
                         title="Settings"
                     >
@@ -670,58 +666,6 @@ export function Library() {
                 </div>
             )}
 
-            {/* Settings Dialog */}
-            {
-                showSettings && (
-                    <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4 fade-in" onClick={() => setShowSettings(false)}>
-                        <div
-                            className="bg-background border border-border rounded-xl p-6 max-w-md w-full shadow-2xl scale-in"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <div className="flex items-center justify-between mb-6">
-                                <h2 className="text-lg font-semibold flex items-center gap-2">
-                                    <FiSettings className="w-5 h-5" />
-                                    Settings
-                                </h2>
-                                <button
-                                    onClick={() => setShowSettings(false)}
-                                    className="p-2 hover:bg-muted rounded-lg transition-colors"
-                                >
-                                    <FiX className="w-4 h-4" />
-                                </button>
-                            </div>
-
-                            {/* Theme Toggle & AI Model Settings */}
-                            <div className="space-y-4">
-                                <div className="flex items-center justify-between p-4 border border-border rounded-lg">
-                                    <div>
-                                        <h3 className="font-medium mb-1">Appearance</h3>
-                                        <p className="text-sm text-muted-foreground">
-                                            {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
-                                        </p>
-                                    </div>
-                                    <button
-                                        onClick={toggleTheme}
-                                        className="p-3 rounded-lg border border-border hover:bg-muted transition-colors relative overflow-hidden group"
-                                    >
-                                        <div className="relative z-10">
-                                            {theme === 'dark' ? (
-                                                <FiMoon className="w-5 h-5 text-purple-400" />
-                                            ) : (
-                                                <FiSun className="w-5 h-5 text-orange-500" />
-                                            )}
-                                        </div>
-                                    </button>
-                                </div>
-
-                                <LLMSettingsSection />
-                                <MCPSettingsSection />
-                                <UpdateSettingsSection />
-                            </div>
-                        </div>
-                    </div>
-                )
-            }
         </div >
     );
 }

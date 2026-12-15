@@ -58,7 +58,7 @@ export function useTagNavigation({
                         if (data.type === 'external_note') {
                             return `📚 ${data.bookTitle || 'External Book'}\n📝 ${data.noteTitle || 'Note'}`;
                         }
-                    } catch { }
+                    } catch { /* ignore malformed JSON */ }
                 }
             }
         }
@@ -68,7 +68,7 @@ export function useTagNavigation({
             return `Chapter: ${tag.substring(1)}`;
         } else if (tag.startsWith('@')) {
             // Find local highlight
-            let highlight = annotations.find(a => {
+            const highlight = annotations.find(a => {
                 if (!a.text) return false;
                 const aText = a.text.toLowerCase();
                 return aText.includes(content) || content.includes(aText.substring(0, 10));
@@ -113,7 +113,7 @@ export function useTagNavigation({
                     onSwitchBook(data.bookId, { type: 'note', id: data.noteId });
                     return;
                 }
-            } catch { }
+            } catch { /* ignore malformed JSON */ }
         }
 
         // 3. Handle Direct Refs (Local)
@@ -134,14 +134,14 @@ export function useTagNavigation({
 
         if (tag.startsWith('#')) {
             const allChapters = flattenTOC(toc);
-            let chapter = allChapters.find(c => c.label.toLowerCase().trim() === lowerContent) ||
+            const chapter = allChapters.find(c => c.label.toLowerCase().trim() === lowerContent) ||
                 allChapters.find(c => c.label.toLowerCase().trim().startsWith(lowerContent)) ||
                 allChapters.find(c => c.label.toLowerCase().includes(lowerContent));
 
             if (chapter?.href) onNavigate?.(chapter.href);
 
         } else if (tag.startsWith('@')) {
-            let highlight = annotations.find(a => a.text?.toLowerCase().trim() === lowerContent) ||
+            const highlight = annotations.find(a => a.text?.toLowerCase().trim() === lowerContent) ||
                 annotations.find(a => a.text?.toLowerCase().includes(lowerContent));
 
             if (highlight?.cfiRange) onNavigate?.(highlight.cfiRange);
