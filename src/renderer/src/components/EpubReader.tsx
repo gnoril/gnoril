@@ -403,26 +403,30 @@ export default function EpubReader({
                     const rangeClone = range.cloneRange();
 
                     switch (style) {
-                        case 'background':
+                        case 'background': {
                             const bgKey = `bg-${colorInfo.name}`;
                             if (!highlightRanges[bgKey]) highlightRanges[bgKey] = [];
                             highlightRanges[bgKey].push(rangeClone);
                             break;
-                        case 'text':
+                        }
+                        case 'text': {
                             const textKey = `text-${colorInfo.name}`;
                             if (!highlightRanges[textKey]) highlightRanges[textKey] = [];
                             highlightRanges[textKey].push(rangeClone);
                             break;
-                        case 'underline':
+                        }
+                        case 'underline': {
                             const underlineKey = `underline-${colorInfo.name}`;
                             if (!highlightRanges[underlineKey]) highlightRanges[underlineKey] = [];
                             highlightRanges[underlineKey].push(rangeClone);
                             break;
-                        case 'strike':
+                        }
+                        case 'strike': {
                             const strikeKey = `strike-${colorInfo.name}`;
                             if (!highlightRanges[strikeKey]) highlightRanges[strikeKey] = [];
                             highlightRanges[strikeKey].push(rangeClone);
                             break;
+                        }
                     }
 
                     // Create visual elements for click interaction ONLY (z-index 9999)
