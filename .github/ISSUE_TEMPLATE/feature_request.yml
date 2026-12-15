@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest a new feature or improvement for Gnoril
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: How should this work?
+    validations:
+      required: true
