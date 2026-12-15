@@ -10,6 +10,14 @@ export interface UpdaterStatus {
   error?: string;
 }
 
+const NETWORK_ERROR_CODES = new Set([
+  'ERR_INTERNET_DISCONNECTED', 'ERR_NAME_NOT_RESOLVED', 'ERR_NETWORK', 'ERR_NETWORK_CHANGED',
+  'ERR_CONNECTION_RESET', 'ERR_CONNECTION_REFUSED', 'ERR_CONNECTION_TIMED_OUT', 'ERR_TIMED_OUT',
+  'ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN',
+]);
+
+type UpdateOperation = 'check' | 'download';
+
 interface UpdaterConfig {
   autoUpdate: boolean;
 }
@@ -47,6 +55,32 @@ function emitStatus(status: UpdaterStatus): void {
   }
 }
 
+function formatUpdaterError(error: unknown, operation: UpdateOperation): string {
+  const { code, statusCode, message } = typeof error === 'object' && error !== null
+    ? error as { code?: string; statusCode?: number; message?: string }
+    : {};
+
+  if (code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' || (statusCode === 404 && operation === 'check')) {
+    return "Update metadata isn't ready yet. Please try again in a few minutes.";
+  }
+  if (code && NETWORK_ERROR_CODES.has(code)) {
+    return 'Unable to reach the update server. Check your internet connection and try again.';
+  }
+  if (statusCode === 429 || (statusCode === 403 && /rate limit/i.test(message ?? ''))) {
+    return 'The update server is rate-limiting requests. Please try again later.';
+  }
+
+  return operation === 'download'
+    ? 'Failed to download the update. Please try again later.'
+    : 'Failed to check for updates. Please try again later.';
+}
+
+function emitUpdaterError(err: unknown, operation: UpdateOperation): string {
+  const error = formatUpdaterError(err, operation);
+  emitStatus({ state: 'error', error });
+  return error;
+}
+
 export function initUpdater(windowGetter: () => BrowserWindow | null): void {
   getMainWindow = windowGetter;
   const config = readConfig();
@@ -79,10 +113,8 @@ export function initUpdater(windowGetter: () => BrowserWindow | null): void {
   });
 
   autoUpdater.on('error', (err) => {
-    emitStatus({
-      state: 'error',
-      error: err?.message || 'Failed to check for updates',
-    });
+    const downloading = currentStatus.state === 'available' || currentStatus.state === 'downloading';
+    emitUpdaterError(err, downloading ? 'download' : 'check');
   });
 
   ipcMain.handle('gnoril:updater-get-state', () => {
@@ -112,12 +144,8 @@ export function initUpdater(windowGetter: () => BrowserWindow | null): void {
     try {
       await autoUpdater.checkForUpdates();
       return { ok: true };
-    } catch (err: any) {
-      emitStatus({
-        state: 'error',
-        error: err?.message || 'Failed to check for updates',
-      });
-      return { ok: false, error: err?.message };
+    } catch (err) {
+      return { ok: false, error: emitUpdaterError(err, 'check') };
     }
   });
 
@@ -126,12 +154,8 @@ export function initUpdater(windowGetter: () => BrowserWindow | null): void {
     try {
       await autoUpdater.downloadUpdate();
       return { ok: true };
-    } catch (err: any) {
-      emitStatus({
-        state: 'error',
-        error: err?.message || 'Failed to download update',
-      });
-      return { ok: false, error: err?.message };
+    } catch (err) {
+      return { ok: false, error: emitUpdaterError(err, 'download') };
     }
   });
 
@@ -143,7 +167,7 @@ export function initUpdater(windowGetter: () => BrowserWindow | null): void {
   if (app.isPackaged && config.autoUpdate) {
     setTimeout(() => {
       autoUpdater.checkForUpdatesAndNotify().catch((err) => {
-        console.warn('[Updater] Startup check failed:', err?.message || err);
+        console.warn('[Updater] Startup check failed:', formatUpdaterError(err, 'check'));
       });
     }, 3000);
   }
