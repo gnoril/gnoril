@@ -845,9 +845,12 @@ export default function EpubReader({
             console.warn("Failed to generate locations", err);
         });
 
-        let loadedAnnotations: Annotation[] = [];
+        let renderedBookId = bookId;
+        let highlightRenderTimer: ReturnType<typeof setTimeout> | undefined;
+        let disposed = false;
 
         newBook.loaded.metadata.then((meta) => {
+            if (disposed) return;
             const bKey = bookId || `gnoril_progress_${meta.title}_${meta.creator}`;
             setBookKey(bKey);
             bookKeyRef.current = bKey;
@@ -860,6 +863,7 @@ export default function EpubReader({
 
             // Initialize book in Zustand store
             const storeBookId = bookId || bKey;
+            renderedBookId = storeBookId;
             initializeBook(storeBookId);
 
             // Try to load reading progress from Zustand store first
@@ -881,7 +885,7 @@ export default function EpubReader({
                 }
             }
 
-            loadedAnnotations = loadAnnotations(bKey, storeBookId);
+            loadAnnotations(bKey, storeBookId);
         }).catch(err => {
             console.error("Failed to load book metadata", err);
         });
@@ -963,8 +967,11 @@ export default function EpubReader({
 
         // Re-render highlight underlays whenever content is rendered
         newRendition.on('rendered', () => {
-            setTimeout(() => {
-                renderHighlightUnderlays(newRendition, loadedAnnotations);
+            if (disposed) return;
+            clearTimeout(highlightRenderTimer);
+            highlightRenderTimer = setTimeout(() => {
+                const currentAnnotations = renderedBookId ? storeGetAnnotations(renderedBookId) : [];
+                renderHighlightUnderlays(newRendition, currentAnnotations);
             }, 50);
         });
 
@@ -1073,6 +1080,8 @@ export default function EpubReader({
         newRendition.on('keyup', handleKeyPress);
 
         return () => {
+            disposed = true;
+            clearTimeout(highlightRenderTimer);
             window.removeEventListener('keyup', handleKeyPress);
             if (newBook) {
                 newBook.destroy();
@@ -1081,7 +1090,7 @@ export default function EpubReader({
                 viewerRef.current.innerHTML = '';
             }
         };
-    }, [data, settings.flow, settings.spread, renderHighlightUnderlays]);
+    }, [bookId, data, settings.flow, settings.spread, renderHighlightUnderlays, storeGetAnnotations]);
 
     // Reset restoration state when switching books
     useEffect(() => {

@@ -13,37 +13,47 @@ interface MarkdownRendererProps {
     onNavigate?: (location: string) => void;
 }
 
-// Matches raw <br> tags (react-markdown doesn't render raw HTML) and 【n】 citations
-const INLINE_TOKENS = /(<br\s*\/?>|【\d+】)/gi;
+// ReactMarkdown has already separated real links and inline code from text.
+const INLINE_TOKENS = /(<br\s*\/?>|【\d+】|\[\d+\])/gi;
+const MarkdownLinkContext = React.createContext(false);
+
+type InlineTextProps = Pick<MarkdownRendererProps, 'references' | 'onNavigate'> & {
+    children: React.ReactNode;
+};
+
+function InlineText({ children, references, onNavigate }: InlineTextProps) {
+    const inLink = React.useContext(MarkdownLinkContext);
+    return React.Children.map(children, (child) => {
+        if (typeof child !== 'string') return child;
+        return child.split(INLINE_TOKENS).map((part, i) => {
+            if (/^<br\s*\/?>$/i.test(part)) return <br key={i} />;
+            const cite = /^(?:【(\d+)】|\[(\d+)\])$/.exec(part);
+            if (!cite || inLink) return part;
+            const n = Number(cite[1] ?? cite[2]);
+            const reference = references?.[n - 1];
+            if (cite[2] && !reference) return part;
+            const location = reference?.location;
+            const clickable = !!location && !!onNavigate;
+            return (
+                <button
+                    key={i}
+                    type="button"
+                    disabled={!clickable}
+                    onClick={() => location && onNavigate?.(location)}
+                    title={clickable ? `Go to source ${n}` : `Source ${n}`}
+                    className={`inline-flex items-center align-baseline mx-0.5 px-1.5 rounded-full text-[10px] bg-white/5 text-foreground/60 border border-white/10 transition-colors ${clickable ? 'cursor-pointer hover:bg-white/10 hover:text-foreground/90' : 'cursor-default'}`}
+                >
+                    {n}
+                </button>
+            );
+        });
+    });
+}
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, references, onNavigate }) => {
-    // Turn <br> into real line breaks and 【n】 into clickable citation chips
-    const enrich = (children: React.ReactNode): React.ReactNode =>
-        React.Children.map(children, (child) => {
-            if (typeof child !== 'string') return child;
-            return child.split(INLINE_TOKENS).map((part, i) => {
-                if (/^<br\s*\/?>$/i.test(part)) return <br key={i} />;
-                const cite = /^【(\d+)】$/.exec(part);
-                if (cite) {
-                    const n = parseInt(cite[1], 10);
-                    const location = references?.[n - 1]?.location;
-                    const clickable = !!location && !!onNavigate;
-                    return (
-                        <button
-                            key={i}
-                            type="button"
-                            disabled={!clickable}
-                            onClick={() => location && onNavigate?.(location)}
-                            title={clickable ? `Go to source ${n}` : `Source ${n}`}
-                            className={`inline-flex items-center align-baseline mx-0.5 px-1.5 rounded-full text-[10px] bg-white/5 text-foreground/60 border border-white/10 transition-colors ${clickable ? 'cursor-pointer hover:bg-white/10 hover:text-foreground/90' : 'cursor-default'}`}
-                        >
-                            {n}
-                        </button>
-                    );
-                }
-                return part;
-            });
-        });
+    const enrich = (children: React.ReactNode) => (
+        <InlineText references={references} onNavigate={onNavigate}>{children}</InlineText>
+    );
 
     return (
         <ReactMarkdown
@@ -101,7 +111,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, ref
                 // Links
                 a: ({ href, children }) => (
                     <a href={href} className="text-primary hover:underline" target="_blank" rel="noopener noreferrer">
-                        {children}
+                        <MarkdownLinkContext.Provider value={true}>{children}</MarkdownLinkContext.Provider>
                     </a>
                 ),
                 // Strong/Bold
