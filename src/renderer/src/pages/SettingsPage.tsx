@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiCpu, FiMoon, FiRefreshCw, FiServer, FiSun } from 'react-icons/fi';
+import { FiArrowLeft, FiCheck, FiCpu, FiRefreshCw, FiServer, FiSun } from 'react-icons/fi';
+import { THEME_PALETTES, applyThemePalette, getActivePalette, ThemePalette } from '@/lib/themes';
 import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
 import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
 import { UpdateSettingsSection } from '@/components/settings/UpdateSettingsSection';
@@ -16,15 +17,13 @@ const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ classN
 
 export function SettingsPage() {
     const navigate = useNavigate();
-    const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-        document.documentElement.classList.contains('dark') ? 'dark' : 'light'
-    );
-    const toggleTheme = () => {
-        const next = theme === 'dark' ? 'light' : 'dark';
-        setTheme(next);
-        localStorage.setItem('gnoril-theme', next);
-        document.documentElement.classList.toggle('dark', next === 'dark');
+    const [activePaletteId, setActivePaletteId] = useState<string>(() => getActivePalette().id);
+    const handleSelectPalette = (palette: ThemePalette) => {
+        applyThemePalette(palette.id);
+        setActivePaletteId(palette.id);
     };
+    const lightPalettes = THEME_PALETTES.filter((p) => p.mode === 'light');
+    const darkPalettes = THEME_PALETTES.filter((p) => p.mode === 'dark');
     const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
 
     return (
@@ -66,24 +65,70 @@ export function SettingsPage() {
 
                 <main className="flex-1 min-w-0">
                     {activeTab === 'appearance' && (
-                        <div className="flex items-center justify-between p-4 rounded-xl bg-muted/40 border border-border/50">
+                        <div className="space-y-6">
                             <div>
-                                <p className="font-medium text-sm">Theme</p>
-                                <p className="text-xs text-muted-foreground">
-                                    {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
-                                </p>
+                                <h2 className="text-sm font-medium mb-3 text-muted-foreground uppercase tracking-wider text-[11px]">Light Themes</h2>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    {lightPalettes.map((palette) => {
+                                        const selected = activePaletteId === palette.id;
+                                        return (
+                                            <button
+                                                key={palette.id}
+                                                onClick={() => handleSelectPalette(palette)}
+                                                className={`text-left p-3 rounded-xl border transition-all ${
+                                                    selected
+                                                        ? 'border-primary ring-1 ring-primary bg-muted/40'
+                                                        : 'border-border/60 hover:border-border bg-card/50'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-1.5 mb-2.5">
+                                                    {palette.swatches.map((hex, i) => (
+                                                        <span
+                                                            key={i}
+                                                            className="w-4 h-4 rounded-full border border-black/10"
+                                                            style={{ backgroundColor: hex }}
+                                                        />
+                                                    ))}
+                                                    {selected && <FiCheck className="w-3.5 h-3.5 ml-auto text-primary" />}
+                                                </div>
+                                                <p className="text-xs font-medium truncate">{palette.name}</p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
-                            <button
-                                onClick={toggleTheme}
-                                className="p-3 rounded-lg border border-border hover:bg-muted transition-colors"
-                                title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                            >
-                                {theme === 'dark' ? (
-                                    <FiMoon className="w-5 h-5 text-purple-400" />
-                                ) : (
-                                    <FiSun className="w-5 h-5 text-orange-500" />
-                                )}
-                            </button>
+
+                            <div>
+                                <h2 className="text-sm font-medium mb-3 text-muted-foreground uppercase tracking-wider text-[11px]">Dark Themes</h2>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    {darkPalettes.map((palette) => {
+                                        const selected = activePaletteId === palette.id;
+                                        return (
+                                            <button
+                                                key={palette.id}
+                                                onClick={() => handleSelectPalette(palette)}
+                                                className={`text-left p-3 rounded-xl border transition-all ${
+                                                    selected
+                                                        ? 'border-primary ring-1 ring-primary bg-muted/40'
+                                                        : 'border-border/60 hover:border-border bg-card/50'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-1.5 mb-2.5">
+                                                    {palette.swatches.map((hex, i) => (
+                                                        <span
+                                                            key={i}
+                                                            className="w-4 h-4 rounded-full border border-white/10"
+                                                            style={{ backgroundColor: hex }}
+                                                        />
+                                                    ))}
+                                                    {selected && <FiCheck className="w-3.5 h-3.5 ml-auto text-primary" />}
+                                                </div>
+                                                <p className="text-xs font-medium truncate">{palette.name}</p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
                         </div>
                     )}
 
