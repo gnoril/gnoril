@@ -14,7 +14,14 @@
   <script>
     // Apply saved theme before first paint to avoid a light/dark flash on startup
     try {
-      if (localStorage.getItem('gnoril-theme') === 'dark') document.documentElement.classList.add('dark');
+      var palette = localStorage.getItem('gnoril-palette');
+      var darkPalettes = ['charcoal', 'nord', 'catppuccin-mocha', 'tokyo-night', 'gruvbox-dark', 'rose-pine', 'dracula', 'oled'];
+      if (palette) {
+        document.documentElement.dataset.theme = palette;
+        if (darkPalettes.indexOf(palette) !== -1) document.documentElement.classList.add('dark');
+      } else if (localStorage.getItem('gnoril-theme') === 'dark') {
+        document.documentElement.classList.add('dark');
+      }
     } catch (e) { }
   </script>
 </head>

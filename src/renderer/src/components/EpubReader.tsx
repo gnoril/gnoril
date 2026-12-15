@@ -5,6 +5,7 @@ import { ReaderHeader } from './reader/ReaderHeader';
 import { ReaderLayout } from './reader/ReaderLayout';
 import { ReaderSettings, type ReaderStyle } from './reader/ReaderSettings';
 import { type SidebarState, COLOR_MAP } from '@/types/reader';
+import { getActivePalette } from '@/lib/themes';
 import type { Annotation, ActiveAnnotationState } from '@/types/annotation';
 import { SelectionMenu } from './reader/SelectionMenu';
 import { NotePopup } from './reader/NotePopup';
@@ -898,8 +899,9 @@ export default function EpubReader({
 
         // Detect current theme
         const isDarkMode = document.documentElement.classList.contains('dark');
-        const textColor = isDarkMode ? '#d1d5db' : '#000000';
-        const bgColor = isDarkMode ? '#000000' : '#ffffff';
+        const activePalette = getActivePalette();
+        const textColor = activePalette.reader.fg;
+        const bgColor = activePalette.reader.bg;
 
         newRendition.themes.register('dark', {
             body: {
