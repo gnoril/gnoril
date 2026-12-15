@@ -162,7 +162,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
         // 3. Update session title to first message (if this is the first message)
         // Use activeId to find session, but if we just created it, sessions array might be stale.
         // We know if we created 'newSession' it is empty.
-        let sessionToUpdate = sessions.find(s => s.id === activeId);
+        const sessionToUpdate = sessions.find(s => s.id === activeId);
         // If we just created it (and activeId matches), we assume it's empty.
         // Or if we can't find it (stale), but we have activeId, and it's a new chat flow.
 
