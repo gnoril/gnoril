@@ -404,7 +404,8 @@ export default function EpubReader({
                     const rangeClone = range.cloneRange();
 
                     switch (style) {
-                        case 'background': {
+                        case 'background':
+                        default: {
                             const bgKey = `bg-${colorInfo.name}`;
                             if (!highlightRanges[bgKey]) highlightRanges[bgKey] = [];
                             highlightRanges[bgKey].push(rangeClone);
