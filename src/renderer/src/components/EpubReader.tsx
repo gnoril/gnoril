@@ -1299,8 +1299,29 @@ export default function EpubReader({
                                             a.cfiRange === activeAnnotation.data.cfiRange ? { ...a, color } : a
                                         );
                                         setAnnotations(updatedList);
+                                        setActiveAnnotation({
+                                            ...activeAnnotation,
+                                            data: { ...activeAnnotation.data, color }
+                                        });
                                         if (effectiveBookId) {
                                             storeUpdateAnnotation(effectiveBookId, activeAnnotation.data.cfiRange, { color });
+                                        }
+                                        localStorage.setItem(`${bookKey}_annotations`, JSON.stringify(updatedList));
+                                        renderHighlightUnderlays(rendition, updatedList);
+                                    }
+                                }}
+                                onStyleChange={(style) => {
+                                    if (activeAnnotation && rendition) {
+                                        const updatedList = annotations.map(a =>
+                                            a.cfiRange === activeAnnotation.data.cfiRange ? { ...a, style } : a
+                                        );
+                                        setAnnotations(updatedList);
+                                        setActiveAnnotation({
+                                            ...activeAnnotation,
+                                            data: { ...activeAnnotation.data, style }
+                                        });
+                                        if (effectiveBookId) {
+                                            storeUpdateAnnotation(effectiveBookId, activeAnnotation.data.cfiRange, { style });
                                         }
                                         localStorage.setItem(`${bookKey}_annotations`, JSON.stringify(updatedList));
                                         renderHighlightUnderlays(rendition, updatedList);
