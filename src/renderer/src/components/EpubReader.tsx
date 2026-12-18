@@ -430,10 +430,13 @@ export default function EpubReader({
                         }
                     }
 
-                    // Create visual elements for click interaction ONLY (z-index 9999)
+                    // Create visual elements for click interaction (and fallback color if CSS Highlights API is unavailable)
                     const clickDiv = doc.createElement('div');
                     clickDiv.className = 'highlight-clickable';
                     clickDiv.dataset.cfi = annotation.cfiRange;
+                    const hasCssHighlights = Boolean(win.CSS?.highlights);
+                    const fallbackBg = !hasCssHighlights && style === 'background' ? `${colorInfo.bg.replace('rgb(', 'rgba(').replace(')', ', 0.45)')}` : 'transparent';
+                    const fallbackBorder = !hasCssHighlights && (style === 'underline' || style === 'strike') ? `2px solid ${colorInfo.bg}` : 'none';
                     clickDiv.style.cssText = `
                         position: absolute;
                         left: ${rect.left - 2}px;
@@ -442,7 +445,9 @@ export default function EpubReader({
                         height: ${rect.height + 2}px;
                         pointer-events: auto;
                         cursor: pointer;
-                        background: transparent;
+                        background: ${fallbackBg};
+                        ${style === 'underline' ? `border-bottom: ${fallbackBorder};` : ''}
+                        border-radius: 3px;
                         box-sizing: border-box;
                     `;
 
