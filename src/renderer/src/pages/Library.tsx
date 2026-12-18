@@ -511,15 +511,6 @@ export function Library() {
                                         <FiList className="w-4 h-4" />
                                     </button>
                                 </div>
-                                <div className="w-px h-6 bg-border mx-1" />
-                                <button
-                                    onClick={() => setShowUrlModal(true)}
-                                    className="px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-muted/40 transition-colors flex items-center gap-1.5 text-foreground"
-                                    title="Import PDF or EPUB from URL"
-                                >
-                                    <FiLink className="w-3.5 h-3.5" />
-                                    Import URL
-                                </button>
                             </div>
                         )}
                     </div>
