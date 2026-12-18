@@ -5,7 +5,6 @@ import { MessageBubble } from './MessageBubble';
 import { ChatInput } from './ChatInput';
 import { MentionSearch } from './MentionSearch';
 import { SessionList } from './SessionList';
-import { MessageSquare } from 'lucide-react';
 
 interface ChatViewProps {
     messages: Message[];
@@ -285,9 +284,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                 {messages.length === 0 ? (
                     <div className="flex flex-col items-center justify-center text-foreground/30 text-center p-8 space-y-4 h-full">
-                        <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mb-2">
-                            <MessageSquare size={32} className="opacity-50" />
-                        </div>
+                        <img src="./gnoril.png" alt="Gnoril" className="w-16 h-16 object-contain opacity-80 dark:invert mb-2" />
                         <div>
                             <p className="text-sm font-medium text-foreground/50">Start a conversation</p>
                             <p className="text-xs text-foreground/30 mt-1 max-w-[200px]">
