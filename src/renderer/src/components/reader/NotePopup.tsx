@@ -11,13 +11,22 @@ interface NotePopupProps {
         text?: string;
         note?: string;
         color: string;
+        style?: 'background' | 'text' | 'underline' | 'strike';
         type: 'highlight' | 'note';
     };
     onClose: () => void;
     onDelete: () => void;
     onEdit: (note: string) => void;
     onColorChange: (color: string) => void;
+    onStyleChange?: (style: 'background' | 'text' | 'underline' | 'strike') => void;
 }
+
+const STYLES: Array<{ id: 'background' | 'text' | 'underline' | 'strike'; label: string; title: string }> = [
+    { id: 'background', label: 'Bg', title: 'Highlight background' },
+    { id: 'text', label: 'A', title: 'Text color' },
+    { id: 'underline', label: 'U', title: 'Underline' },
+    { id: 'strike', label: 'S', title: 'Strikethrough' },
+];
 
 const COLORS = [
     'rgba(255, 220, 120, 0.85)',   // Soft Gold
@@ -27,7 +36,7 @@ const COLORS = [
     'rgba(200, 200, 200, 0.85)'    // Soft Gray
 ];
 
-export const NotePopup: React.FC<NotePopupProps> = ({ x, y, annotation, onClose, onDelete, onEdit, onColorChange }) => {
+export const NotePopup: React.FC<NotePopupProps> = ({ x, y, annotation, onClose, onDelete, onEdit, onColorChange, onStyleChange }) => {
     const [isEditing, setIsEditing] = useState(false);
     const [noteText, setNoteText] = useState(annotation.note || '');
 
@@ -85,6 +94,28 @@ export const NotePopup: React.FC<NotePopupProps> = ({ x, y, annotation, onClose,
                         )}
                     </div>
                 </div>
+
+                {onStyleChange && !isEditing && (
+                    <div className="flex items-center gap-1">
+                        {STYLES.map(s => {
+                            const active = (annotation.style || 'background') === s.id;
+                            return (
+                                <button
+                                    key={s.id}
+                                    onClick={() => onStyleChange(s.id)}
+                                    title={s.title}
+                                    className={`px-2 py-0.5 text-[11px] rounded border transition-colors ${
+                                        active
+                                            ? 'bg-primary/15 border-primary/50 text-primary font-medium'
+                                            : 'border-border text-muted-foreground hover:bg-muted/40'
+                                    } ${s.id === 'underline' ? 'underline' : s.id === 'strike' ? 'line-through' : ''}`}
+                                >
+                                    {s.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
 
                 {isEditing ? (
                     <div className="space-y-2">
