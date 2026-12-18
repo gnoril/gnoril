@@ -29,7 +29,7 @@ export function SettingsPage() {
     return (
         <div className="min-h-screen bg-background text-foreground flex">
             {/* Left Sidebar */}
-            <aside className="w-40 border-r border-border bg-background flex flex-col shrink-0">
+            <aside className="w-[clamp(140px,14vw,220px)] border-r border-border bg-background flex flex-col shrink-0">
                 <div className="h-14 flex items-center border-b border-border px-4 gap-3">
                     <img
                         src="./gnoril.png"
