@@ -377,7 +377,7 @@ export function Library() {
             )}
             {/* Left Sidebar */}
             <aside
-                className={`${isSidebarCollapsed ? 'w-14' : 'w-40'} border-r border-border bg-background flex flex-col shrink-0 transition-all duration-300 ease-in-out relative`}
+                className={`${isSidebarCollapsed ? 'w-14' : 'w-[clamp(140px,14vw,220px)]'} border-r border-border bg-background flex flex-col shrink-0 transition-all duration-300 ease-in-out relative`}
             >
                 {/* Logo Area */}
                 <div className={`h-14 flex items-center border-b border-border ${isSidebarCollapsed ? 'justify-center px-0' : 'px-4 gap-3'}`}>
