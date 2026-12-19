@@ -10,11 +10,12 @@
 Reading deeply shouldn't mean copy-pasting passages into a browser tab or uploading your library to someone else's cloud. Gnoril puts a clean, distraction-free EPUB & PDF reader and a cited AI reading companion in one native desktop app.
 
 - **Your books stay on your machine.** Library files, highlights, notes, chat history, and search indexes live locally — no account, no cloud lock-in, no Docker.
-- **Ask questions with real citations.** Gnoril searches across chapters, exact passages, your highlights, and your notes, and cites the exact spots in the book.
+- **Chat across your whole library.** Use the global **Chat** view (`/chat`) with dedicated session history, a tool-calling agent that reads TOCs and full chapters, and an embedded resizable EPUB/PDF preview panel right next to your conversation.
+- **Ask questions with real citations.** Gnoril searches across chapters, exact passages, your highlights, and your notes — with clickable, sequentially numbered citations (`[1]`, `[2]`, …) that jump straight to the exact spot in the book.
 - **Reference anything as you chat.** Type `#` to pull in chapters or `@` to reference your highlights right from the chat bar.
-- **Connect to Claude & Cursor (Built-in MCP Server).** Enable the local MCP server (`127.0.0.1:43115/mcp`) in Settings so Claude Code, Cursor, or Claude Desktop can search across your entire book library, highlights, and notes — see [docs/mcp.md](docs/mcp.md).
+- **Connect to Claude & Cursor (Built-in MCP Server).** Enable the local MCP server (`127.0.0.1:43115/mcp`) in Settings so Claude Code, Cursor, or Claude Desktop can search across your library, highlights, and notes — or even import books directly from a local path or URL. See [docs/mcp.md](docs/mcp.md).
 - **Bring your own AI.** Works with OpenAI, Anthropic-compatible endpoints, OpenRouter, or completely offline local models via Ollama and LM Studio.
-- **Distraction-free reading.** Clean light & dark modes, customizable typography, persistent reading progress, and fast EPUB & PDF rendering.
+- **Distraction-free reading.** Obsidian-style light & dark color palettes (including theme-aware PDF dark mode), highlight colors & styles (`background`, `text`, `underline`, `strike`), customizable typography, persistent reading progress, and fast EPUB & PDF rendering.
 
 ## Download
 
