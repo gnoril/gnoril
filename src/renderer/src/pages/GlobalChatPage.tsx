@@ -353,97 +353,126 @@ export function GlobalChatPage() {
 
             {/* Main Chat Area */}
             <main className="flex-1 flex flex-col min-w-0">
-                <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-none">
-                    {messages.length === 0 ? (
-                        <div className="h-full flex flex-col items-center justify-center text-center space-y-3 text-muted-foreground">
+                {messages.length === 0 ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-6">
+                        <div className="w-full max-w-2xl flex flex-col items-center text-center space-y-5">
                             <img
                                 src="./gnoril.png"
                                 alt="Gnoril"
                                 className="w-16 h-16 object-contain opacity-80 dark:invert"
                             />
-                            <p className="text-sm font-medium text-foreground/70">
-                                Ask across your entire library
-                            </p>
-                            <p className="text-xs max-w-xs text-muted-foreground/80">
-                                Facts are retrieved with clickable citations. Click any citation to view only that chunk on the right.
-                            </p>
-                        </div>
-                    ) : (
-                        messages.map((msg) => (
-                            <div
-                                key={msg.id}
-                                className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                            <div className="space-y-1">
+                                <p className="text-base font-medium text-foreground/85">
+                                    Ask across your entire library
+                                </p>
+                                <p className="text-xs text-muted-foreground/80">
+                                    Search facts across your books and preview cited passages on the right.
+                                </p>
+                            </div>
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    handleSend();
+                                }}
+                                className="relative w-full"
                             >
-                                <div
-                                    className={`max-w-2xl rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
-                                        msg.role === 'user'
-                                            ? 'bg-primary text-primary-foreground'
-                                            : 'bg-muted/40 border border-border text-foreground'
-                                    }`}
+                                <input
+                                    type="text"
+                                    value={input}
+                                    onChange={(e) => setInput(e.target.value)}
+                                    placeholder="Ask a question across your books..."
+                                    className="w-full pl-4 pr-12 py-3 rounded-xl bg-muted/25 border border-border text-sm focus:outline-none focus:border-primary/50"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={!input.trim() || loading}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg bg-primary text-primary-foreground disabled:opacity-40 hover:opacity-90 transition-opacity"
+                                    title="Send"
                                 >
-                                    {msg.role === 'assistant' ? (
-                                        <MarkdownRenderer content={msg.content} />
-                                    ) : (
-                                        msg.content
+                                    <FiSend className="w-4 h-4" />
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-none">
+                            {messages.map((msg) => (
+                                <div
+                                    key={msg.id}
+                                    className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                                >
+                                    <div
+                                        className={`max-w-2xl rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
+                                            msg.role === 'user'
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'bg-muted/40 border border-border text-foreground'
+                                        }`}
+                                    >
+                                        {msg.role === 'assistant' ? (
+                                            <MarkdownRenderer content={msg.content} />
+                                        ) : (
+                                            msg.content
+                                        )}
+                                    </div>
+                                    {msg.citations && msg.citations.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 mt-2 max-w-2xl">
+                                            {msg.citations.map((c, idx) => {
+                                                const active =
+                                                    selectedChunk?.chunk_id === c.chunk_id &&
+                                                    selectedChunk?.content === c.content;
+                                                return (
+                                                    <button
+                                                        key={c.chunk_id || idx}
+                                                        onClick={() => setSelectedChunk(c)}
+                                                        className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
+                                                            active
+                                                                ? 'bg-primary/15 border-primary/50 text-primary font-medium'
+                                                                : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                                        }`}
+                                                    >
+                                                        [{idx + 1}] {c.book_title}
+                                                        {c.chapter_name ? ` · ${c.chapter_name}` : ''}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
                                     )}
                                 </div>
-                                {msg.citations && msg.citations.length > 0 && (
-                                    <div className="flex flex-wrap gap-1.5 mt-2 max-w-2xl">
-                                        {msg.citations.map((c, idx) => {
-                                            const active =
-                                                selectedChunk?.chunk_id === c.chunk_id &&
-                                                selectedChunk?.content === c.content;
-                                            return (
-                                                <button
-                                                    key={c.chunk_id || idx}
-                                                    onClick={() => setSelectedChunk(c)}
-                                                    className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
-                                                        active
-                                                            ? 'bg-primary/15 border-primary/50 text-primary font-medium'
-                                                            : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                                                    }`}
-                                                >
-                                                    [{idx + 1}] {c.book_title}
-                                                    {c.chapter_name ? ` · ${c.chapter_name}` : ''}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-                        ))
-                    )}
-                    {loading && (
-                        <div className="text-xs text-muted-foreground">Searching across your library...</div>
-                    )}
-                    <div ref={bottomRef} />
-                </div>
+                            ))}
+                            {loading && (
+                                <div className="text-xs text-muted-foreground">Searching across your library...</div>
+                            )}
+                            <div ref={bottomRef} />
+                        </div>
 
-                <div className="p-4 border-t border-border shrink-0">
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            handleSend();
-                        }}
-                        className="flex items-center gap-2 max-w-3xl mx-auto"
-                    >
-                        <input
-                            type="text"
-                            value={input}
-                            onChange={(e) => setInput(e.target.value)}
-                            placeholder="Ask a question across your books..."
-                            className="flex-1 px-4 py-2.5 rounded-lg bg-muted/20 border border-border text-sm focus:outline-none focus:border-primary/50"
-                        />
-                        <button
-                            type="submit"
-                            disabled={!input.trim() || loading}
-                            className="p-2.5 rounded-lg bg-primary text-primary-foreground disabled:opacity-40 hover:opacity-90 transition-opacity"
-                            title="Send"
-                        >
-                            <FiSend className="w-4 h-4" />
-                        </button>
-                    </form>
-                </div>
+                        <div className="p-4 shrink-0">
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    handleSend();
+                                }}
+                                className="relative max-w-3xl mx-auto"
+                            >
+                                <input
+                                    type="text"
+                                    value={input}
+                                    onChange={(e) => setInput(e.target.value)}
+                                    placeholder="Ask a question across your books..."
+                                    className="w-full pl-4 pr-12 py-3 rounded-xl bg-muted/25 border border-border text-sm focus:outline-none focus:border-primary/50"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={!input.trim() || loading}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg bg-primary text-primary-foreground disabled:opacity-40 hover:opacity-90 transition-opacity"
+                                    title="Send"
+                                >
+                                    <FiSend className="w-4 h-4" />
+                                </button>
+                            </form>
+                        </div>
+                    </>
+                )}
             </main>
 
             {/* Right-hand Chunk Preview Panel (only shows cited chunk, not the full book) */}
