@@ -343,6 +343,7 @@ export interface LibrarySearchChunk {
     content: string;
     score?: number;
     location?: string;
+    xhtml_path?: string;
 }
 
 export async function searchLibrary(query: string, opts?: { bookIds?: string[]; limit?: number }) {

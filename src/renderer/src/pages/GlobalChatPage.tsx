@@ -8,11 +8,10 @@ import {
     FiPlus,
     FiSend,
     FiSettings,
-    FiExternalLink,
-    FiX,
 } from 'react-icons/fi';
 import {
     GLOBAL_CHAT_BOOK_ID,
+    fetchBooks,
     fetchChatSessions,
     createChatSession,
     fetchChatMessages,
@@ -20,6 +19,7 @@ import {
 } from '@/services/api';
 import { fetchWithAuth } from '@/stores/kratosAuthStore';
 import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
+import { CitationPreview } from '@/components/chat/CitationPreview';
 
 interface GlobalSession {
     id: string;
@@ -34,13 +34,15 @@ interface GlobalMessage {
     citations?: LibrarySearchChunk[];
 }
 
-function normalizeCitation(c: any): LibrarySearchChunk {
+function normalizeCitation(c: any, bookTitles?: Record<string, string>): LibrarySearchChunk {
     let text = c.content || c.text || '';
-    let location = c.location || c.cfi_range;
+    let location = c.location || c.cfi_range || '';
+    let xhtmlPath = c.xhtml_path || '';
     let chapterName = c.chapter_name || c.chapterName || '';
     let pageNumber = c.page_number || c.pageNumber;
     let bookId = c.book_id || c.bookId || '';
-    let bookTitle = c.book_title || c.bookTitle || 'Book';
+    let bookTitle = c.book_title || c.bookTitle || '';
+
     if (c.metadata_json) {
         try {
             const meta = JSON.parse(c.metadata_json);
@@ -49,28 +51,53 @@ function normalizeCitation(c: any): LibrarySearchChunk {
             if (!chapterName && meta.chapter_name) chapterName = meta.chapter_name;
             if (!pageNumber && meta.page_number) pageNumber = meta.page_number;
             if (!bookId && meta.book_id) bookId = meta.book_id;
-            if (bookTitle === 'Book' && meta.book_title) bookTitle = meta.book_title;
+            if (!bookTitle && meta.book_title) bookTitle = meta.book_title;
+
+            const coords = meta.coordinates;
+            if (coords) {
+                if (!location && coords.epub_cfi_start) location = coords.epub_cfi_start;
+                if (!xhtmlPath && Array.isArray(coords.xhtml_paths) && coords.xhtml_paths[0]) {
+                    xhtmlPath = coords.xhtml_paths[0];
+                }
+                if (!pageNumber && Array.isArray(coords.page_range) && coords.page_range[0]) {
+                    pageNumber = coords.page_range[0];
+                }
+            }
         } catch {
             // ignore bad metadata_json
         }
     }
+
+    // Fallback for historical search_library citations where id is "${book_id}_chunk_${n}"
+    if (!bookId && typeof c.id === 'string' && c.id.includes('_chunk_')) {
+        bookId = c.id.split('_chunk_')[0];
+    }
+
+    if (!bookTitle && bookId && bookTitles?.[bookId]) {
+        bookTitle = bookTitles[bookId];
+    }
+
     return {
         chunk_id: c.chunk_id || c.id,
         book_id: bookId,
-        book_title: bookTitle,
+        book_title: bookTitle || 'Book',
         chapter_name: chapterName,
         page_number: pageNumber,
         content: text,
         score: c.score,
-        location,
+        location: location || undefined,
+        xhtml_path: xhtmlPath || undefined,
     };
 }
 
-function parseCitations(refsJson?: string | Record<string, string>): LibrarySearchChunk[] {
+function parseCitations(
+    refsJson?: string | Record<string, string>,
+    bookTitles?: Record<string, string>
+): LibrarySearchChunk[] {
     if (!refsJson) return [];
     try {
         const parsed = typeof refsJson === 'string' ? JSON.parse(refsJson) : refsJson;
-        if (Array.isArray(parsed)) return parsed.map(normalizeCitation);
+        if (Array.isArray(parsed)) return parsed.map((c) => normalizeCitation(c, bookTitles));
         return [];
     } catch {
         return [];
@@ -82,19 +109,29 @@ export function GlobalChatPage() {
     const [sessions, setSessions] = useState<GlobalSession[]>([]);
     const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
     const [messages, setMessages] = useState<GlobalMessage[]>([]);
+    const [bookTitles, setBookTitles] = useState<Record<string, string>>({});
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [selectedChunk, setSelectedChunk] = useState<LibrarySearchChunk | null>(null);
     const bottomRef = useRef<HTMLDivElement>(null);
 
-    // Load dedicated global chat sessions (isolated from per-book sessions)
+    // Load book title lookup + dedicated global chat sessions
     useEffect(() => {
         let cancelled = false;
         (async () => {
             try {
-                const res = await fetchChatSessions(GLOBAL_CHAT_BOOK_ID);
-                const list: GlobalSession[] = res.sessions || [];
+                const [booksRes, sessionsRes] = await Promise.all([
+                    fetchBooks().catch(() => ({ books: [] })),
+                    fetchChatSessions(GLOBAL_CHAT_BOOK_ID),
+                ]);
                 if (cancelled) return;
+                const map: Record<string, string> = {};
+                for (const b of booksRes.books || []) {
+                    if (b.id && b.title) map[b.id] = b.title;
+                }
+                setBookTitles(map);
+
+                const list: GlobalSession[] = sessionsRes.sessions || [];
                 setSessions(list);
                 if (list.length > 0) {
                     setActiveSessionId(list[0].id);
@@ -123,7 +160,7 @@ export function GlobalChatPage() {
                     id: m.id,
                     role: m.role === 'user' ? 'user' : 'assistant',
                     content: m.content || '',
-                    citations: parseCitations(m.refs_json || m.refsJson),
+                    citations: parseCitations(m.refs_json || m.refsJson, bookTitles),
                 }));
                 setMessages(loaded);
             } catch (err) {
@@ -133,7 +170,7 @@ export function GlobalChatPage() {
         return () => {
             cancelled = true;
         };
-    }, [activeSessionId]);
+    }, [activeSessionId, bookTitles]);
 
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -237,37 +274,7 @@ export function GlobalChatPage() {
                             );
                         }
                         if (Array.isArray(evt.references)) {
-                            citations = evt.references.map((c: any) => {
-                                let text = c.content || c.text || '';
-                                let location = c.location || c.cfi_range;
-                                let chapterName = c.chapter_name || c.chapterName || '';
-                                let pageNumber = c.page_number || c.pageNumber;
-                                let bookId = c.book_id || c.bookId || '';
-                                let bookTitle = c.book_title || c.bookTitle || 'Book';
-                                if (c.metadata_json) {
-                                    try {
-                                        const meta = JSON.parse(c.metadata_json);
-                                        if (!text && meta.text) text = meta.text;
-                                        if (!location && meta.location) location = meta.location;
-                                        if (!chapterName && meta.chapter_name) chapterName = meta.chapter_name;
-                                        if (!pageNumber && meta.page_number) pageNumber = meta.page_number;
-                                        if (!bookId && meta.book_id) bookId = meta.book_id;
-                                        if (bookTitle === 'Book' && meta.book_title) bookTitle = meta.book_title;
-                                    } catch {
-                                        // ignore bad metadata_json
-                                    }
-                                }
-                                return {
-                                    chunk_id: c.chunk_id || c.id,
-                                    book_id: bookId,
-                                    book_title: bookTitle,
-                                    chapter_name: chapterName,
-                                    page_number: pageNumber,
-                                    content: text,
-                                    score: c.score,
-                                    location,
-                                };
-                            });
+                            citations = evt.references.map((c: any) => normalizeCitation(c, bookTitles));
                             setMessages((prev) =>
                                 prev.map((m) =>
                                     m.id === assistantMsgId ? { ...m, citations } : m
@@ -509,66 +516,13 @@ export function GlobalChatPage() {
                 )}
             </main>
 
-            {/* Right-hand Chunk Preview Panel (only shows cited chunk, not the full book) */}
+            {/* Right-hand Embedded Book Region Preview */}
             {selectedChunk && (
-                <aside className="w-[clamp(280px,28vw,420px)] border-l border-border bg-muted/5 flex flex-col shrink-0">
-                    <div className="h-14 px-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
-                        <div className="min-w-0">
-                            <p className="text-xs font-semibold truncate">
-                                {selectedChunk.book_title || 'Passage Preview'}
-                            </p>
-                            {(selectedChunk.chapter_name || selectedChunk.page_number) && (
-                                <p className="text-[11px] text-muted-foreground truncate">
-                                    {selectedChunk.chapter_name}
-                                    {selectedChunk.chapter_name && selectedChunk.page_number ? ' · ' : ''}
-                                    {selectedChunk.page_number ? `Page ${selectedChunk.page_number}` : ''}
-                                </p>
-                            )}
-                        </div>
-                        <button
-                            onClick={() => setSelectedChunk(null)}
-                            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                            title="Close Preview"
-                        >
-                            <FiX className="w-4 h-4" />
-                        </button>
-                    </div>
-
-                    <div className="flex-1 overflow-hidden flex flex-col">
-                        {selectedChunk.book_id ? (
-                            <iframe
-                                key={`${selectedChunk.book_id}-${selectedChunk.location || selectedChunk.page_number || ''}`}
-                                src={`${window.location.origin}${window.location.pathname}#/read/${selectedChunk.book_id}${(() => {
-                                    const params = new URLSearchParams();
-                                    if (selectedChunk.location) params.set('cfi', selectedChunk.location);
-                                    if (selectedChunk.page_number) params.set('page', String(selectedChunk.page_number));
-                                    const qs = params.toString();
-                                    return qs ? `?${qs}` : '';
-                                })()}`}
-                                title={selectedChunk.book_title || 'Book Preview'}
-                                className="w-full h-full border-0 bg-background"
-                            />
-                        ) : (
-                            <div className="flex-1 overflow-y-auto p-5 scrollbar-none">
-                                <blockquote className="text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap border-l-2 border-primary/40 pl-3">
-                                    {selectedChunk.content}
-                                </blockquote>
-                            </div>
-                        )}
-                    </div>
-
-                    {selectedChunk.book_id && (
-                        <div className="p-3 border-t border-border shrink-0">
-                            <button
-                                onClick={() => navigate(`/read/${selectedChunk.book_id}`)}
-                                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border border-border hover:bg-muted/40 transition-colors"
-                            >
-                                <FiExternalLink className="w-3.5 h-3.5" />
-                                Open in Book
-                            </button>
-                        </div>
-                    )}
-                </aside>
+                <CitationPreview
+                    chunk={selectedChunk}
+                    onClose={() => setSelectedChunk(null)}
+                    onOpenBook={(bookId) => navigate(`/book/${bookId}`)}
+                />
             )}
         </div>
     );

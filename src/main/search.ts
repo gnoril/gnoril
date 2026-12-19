@@ -30,7 +30,11 @@ function cosineSimilarity(a: Float32Array, b: Float32Array): number {
   return denom > 0 ? dot / denom : 0;
 }
 
-function rowToRetrieved(row: ChunkRow, score: number): RetrievedChunk {
+function rowToRetrieved(
+  row: ChunkRow,
+  score: number,
+  bookInfo?: { title?: string; author?: string }
+): RetrievedChunk {
   let coords = {};
   try {
     coords = JSON.parse(row.coordinates_json || '{}');
@@ -38,6 +42,8 @@ function rowToRetrieved(row: ChunkRow, score: number): RetrievedChunk {
     coords = {};
   }
   const metadata = {
+    book_id: row.book_id,
+    book_title: bookInfo?.title || null,
     chunk_id: row.chunk_id,
     chapter_name: row.chapter_name || null,
     text: row.text,
@@ -493,7 +499,7 @@ export function searchLibrary(params: {
     perBookCount.set(row.book_id, count + 1);
 
     const meta = bookMap.get(row.book_id) || { title: 'Untitled', author: 'Unknown' };
-    const base = rowToRetrieved(row, vecMap.get(key) ?? rrf);
+    const base = rowToRetrieved(row, vecMap.get(key) ?? rrf, meta);
     chunks.push({
       ...base,
       id: `${row.book_id}_chunk_${row.chunk_id}`,
