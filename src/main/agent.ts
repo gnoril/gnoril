@@ -260,8 +260,29 @@ export async function streamChatAgent(params: {
     );
   }
 
+  const isGlobalLibrary = params.bookId === '__library__';
+  let systemPrompt = SYSTEM_PROMPT;
+  if (isGlobalLibrary) {
+    const libraryBooks = db
+      .prepare(`SELECT title, author, file_type FROM books WHERE id != '__library__' ORDER BY last_opened_at DESC`)
+      .all() as { title: string; author: string; file_type: string }[];
+    const booksSummary =
+      libraryBooks.length > 0
+        ? libraryBooks.map((b) => `- ${b.title} by ${b.author || 'Unknown'} (${b.file_type})`).join('\n')
+        : '(No books in library yet.)';
+    systemPrompt = `You are a smart reading assistant helping the user explore their entire local book library (Library Chat).
+You are NOT currently inside a single book.
+Books currently in the user's library:
+${booksSummary}
+
+- Use search_library(query) to search across all indexed books, highlights, and notes to answer questions with facts and citations.
+- Use list_user_books() if you need to re-check the library list.
+- For casual greetings (like "hi" or "hello"), reply naturally and briefly without saying no passages were found.
+- Keep answers concise, accurate, and grounded in the retrieved passages.`;
+  }
+
   const agentMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: systemPrompt },
     ...historyRows.slice(-6).map((m) => ({
       role: (m.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',
       content: m.content,
@@ -487,9 +508,9 @@ export async function streamChatAgent(params: {
             break;
           }
           case 'list_user_books': {
-            const rows = db.prepare(`SELECT id, title, author, file_type FROM books ORDER BY last_opened_at DESC`).all() as any[];
+            const rows = db.prepare(`SELECT id, title, author, file_type FROM books WHERE id != '__library__' ORDER BY last_opened_at DESC`).all() as any[];
             result = rows
-              .map((b) => `- ${b.title} by ${b.author} (${b.file_type})${b.id === params.bookId ? ' (current)' : ''}`)
+              .map((b) => `- ${b.title} by ${b.author} (${b.file_type})`)
               .join('\n');
             break;
           }
@@ -520,15 +541,17 @@ export async function streamChatAgent(params: {
         docs.map((d, i) => `[${i + 1}] (${d.chapter_name}, Chunk ${d.chunk_id}): ${d.text}`).join('\n\n')
       : '';
 
-  const bookHeader = book
-    ? `Book: "${book.title}" by ${book.author}. Reading progress: ${progress?.progress_percent || 0}%.`
-    : '';
+  const finalSystemPrompt = isGlobalLibrary
+    ? systemPrompt
+    : `You are Gnoril, a calm, insightful reading companion. ${
+        book ? `Book: "${book.title}" by ${book.author}. Reading progress: ${progress?.progress_percent || 0}%.` : ''
+      }
+Answer the user's question grounded strictly in the provided book passages when available. Cite sources inline using [1], [2], etc. matching the passage numbers.`;
 
   const finalMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {
       role: 'system',
-      content: `You are Gnoril, a calm, insightful reading companion. ${bookHeader}
-Answer the user's question grounded strictly in the provided book passages when available. Cite sources inline using [1], [2], etc. matching the passage numbers.`,
+      content: finalSystemPrompt,
     },
     ...historyRows.slice(-8).map((m) => ({
       role: (m.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',

@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { getDb, getUploadsDir } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
+import { searchLibrary } from './search';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
 
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
@@ -332,7 +333,7 @@ export async function startLocalServer(): Promise<number> {
       // Books list & create
       if (pathname === '/books') {
         if (req.method === 'GET') {
-          const rawBooks = db.prepare(`SELECT * FROM books ORDER BY last_opened_at DESC`).all() as any[];
+          const rawBooks = db.prepare(`SELECT * FROM books WHERE id != '__library__' ORDER BY last_opened_at DESC`).all() as any[];
           for (const b of rawBooks) {
             if (!b.cover_image_url && b.file_type === 'epub' && b.file_url) {
               const rawUrl = String(b.file_url);
@@ -495,6 +496,11 @@ export async function startLocalServer(): Promise<number> {
         }
         if (req.method === 'POST') {
           const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          if (body.book_id === '__library__') {
+            db.prepare(
+              `INSERT OR IGNORE INTO books (id, title, file_type, file_url) VALUES ('__library__', 'Library Chat', 'system', '')`
+            ).run();
+          }
           const id = crypto.randomUUID();
           db.prepare(`INSERT INTO chat_sessions (id, book_id, title) VALUES (?, ?, ?)`).run(
             id,
@@ -539,6 +545,21 @@ export async function startLocalServer(): Promise<number> {
           db.prepare(`UPDATE chat_sessions SET updated_at = datetime('now') WHERE id = ?`).run(sessionId);
           return sendJson(req, res, 200, db.prepare(`SELECT * FROM chat_messages WHERE id = ?`).get(id));
         }
+      }
+
+      // Cross-book library hybrid search
+      if (req.method === 'POST' && pathname === '/search/library') {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const query = String(body.query || '').trim();
+        if (!query) {
+          return sendJson(req, res, 400, { error: 'Missing query' });
+        }
+        const results = searchLibrary({
+          queryText: query,
+          bookIds: Array.isArray(body.bookIds) ? body.bookIds : undefined,
+          topK: typeof body.limit === 'number' ? body.limit : 8,
+        });
+        return sendJson(req, res, 200, results);
       }
 
       // Streaming Chat SSE

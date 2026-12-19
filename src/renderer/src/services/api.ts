@@ -332,6 +332,28 @@ export async function fetchChatMessages(sessionId: string) {
     return response.json();
 }
 
+export const GLOBAL_CHAT_BOOK_ID = '__library__';
+
+export interface LibrarySearchChunk {
+    chunk_id?: string;
+    book_id: string;
+    book_title?: string;
+    chapter_name?: string;
+    page_number?: number;
+    content: string;
+    score?: number;
+    location?: string;
+}
+
+export async function searchLibrary(query: string, opts?: { bookIds?: string[]; limit?: number }) {
+    const response = await fetchWithAuth('/search/library', {
+        method: 'POST',
+        body: JSON.stringify({ query, bookIds: opts?.bookIds, limit: opts?.limit ?? 8 })
+    });
+    if (!response.ok) throw new Error('Failed to search library');
+    return response.json();
+}
+
 export async function updateChatSession(sessionId: string, title: string) {
     const response = await fetchWithAuth(`/chat/sessions/${sessionId}`, {
         method: 'PATCH',
