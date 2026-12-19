@@ -61,7 +61,7 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Exact phrase or name' },
-          chapter_name: { type: 'string', description: 'Optional chapter filter' },
+          chapter_name: { type: ['string', 'null'], description: 'Optional chapter filter' },
           spoiler_free: { type: 'boolean', description: 'Only search up to current reading position' },
           top_k: { type: 'integer', description: 'Max hits (default 5)' },
         },
@@ -130,8 +130,8 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: 'object',
         properties: {
-          type: { type: 'string', description: 'Optional filter: highlight or note' },
-          chapter_title: { type: 'string', description: 'Optional chapter filter' },
+          type: { type: ['string', 'null'], description: 'Optional filter: highlight or note' },
+          chapter_title: { type: ['string', 'null'], description: 'Optional chapter filter' },
         },
         required: [],
       },
