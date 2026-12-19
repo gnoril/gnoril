@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiCheck, FiCpu, FiRefreshCw, FiServer, FiSun } from 'react-icons/fi';
+import { FiArrowLeft, FiBook, FiBookmark, FiCheck, FiCpu, FiMessageCircle, FiRefreshCw, FiServer, FiSettings, FiSun } from 'react-icons/fi';
 import { THEME_PALETTES, applyThemePalette, getActivePalette, ThemePalette } from '@/lib/themes';
 import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
 import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
@@ -27,22 +27,74 @@ export function SettingsPage() {
     const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
 
     return (
-        <div className="min-h-screen bg-background text-foreground flex flex-col">
-            <header className="border-b border-border/50 px-6 py-4 flex items-center gap-4">
-                <button
-                    onClick={() => navigate('/')}
-                    className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-                    title="Back to Library"
-                >
-                    <FiArrowLeft className="w-4 h-4" />
-                </button>
-                <div>
-                    <h1 className="text-lg font-semibold">Settings</h1>
-                    <p className="text-xs text-muted-foreground">Manage appearance, AI providers, MCP server, and updates</p>
+        <div className="min-h-screen bg-background text-foreground flex">
+            {/* Left Sidebar */}
+            <aside className="w-[clamp(140px,14vw,220px)] border-r border-border bg-background flex flex-col shrink-0">
+                <div className="h-14 flex items-center justify-center border-b border-border px-4 gap-2.5">
+                    <img
+                        src="./gnoril.png"
+                        alt="Gnoril Logo"
+                        className="h-6 w-auto cursor-pointer dark:invert"
+                        onClick={() => navigate('/dashboard')}
+                    />
+                    <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
                 </div>
-            </header>
 
-            <div className="flex-1 max-w-4xl w-full mx-auto px-6 py-8 flex flex-col md:flex-row gap-8">
+                <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
+                    <button
+                        onClick={() => navigate('/chat')}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+                    >
+                        <FiMessageCircle className="w-4 h-4 shrink-0" />
+                        <span>Chat</span>
+                    </button>
+                    <button
+                        onClick={() => navigate('/dashboard')}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+                    >
+                        <FiBook className="w-4 h-4 shrink-0" />
+                        <span>Library</span>
+                    </button>
+                    <button
+                        onClick={() => navigate('/highlights')}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+                    >
+                        <FiBookmark className="w-4 h-4 shrink-0" />
+                        <span>Highlights</span>
+                    </button>
+                    <button
+                        onClick={() => navigate('/processing')}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+                    >
+                        <FiCpu className="w-4 h-4 shrink-0" />
+                        <span>Processing</span>
+                    </button>
+                </nav>
+
+                <div className="p-2 border-t border-border">
+                    <div className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium bg-primary/10 text-primary">
+                        <FiSettings className="w-4 h-4 shrink-0" />
+                        <span>Settings</span>
+                    </div>
+                </div>
+            </aside>
+
+            <div className="flex-1 flex flex-col min-w-0">
+                <header className="border-b border-border/50 px-6 py-4 flex items-center gap-4">
+                    <button
+                        onClick={() => navigate('/')}
+                        className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                        title="Back to Library"
+                    >
+                        <FiArrowLeft className="w-4 h-4" />
+                    </button>
+                    <div>
+                        <h1 className="text-lg font-semibold">Settings</h1>
+                        <p className="text-xs text-muted-foreground">Manage appearance, AI providers, MCP server, and updates</p>
+                    </div>
+                </header>
+
+                <div className="flex-1 max-w-4xl w-full mx-auto px-6 py-8 flex flex-col md:flex-row gap-8">
                 <nav className="w-full md:w-52 flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0 flex-shrink-0">
                     {TABS.map(({ id, label, icon: Icon }) => {
                         const isActive = activeTab === id;
@@ -136,6 +188,7 @@ export function SettingsPage() {
                     {activeTab === 'mcp' && <MCPSettingsSection />}
                     {activeTab === 'updates' && <UpdateSettingsSection />}
                 </main>
+            </div>
             </div>
         </div>
     );

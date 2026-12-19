@@ -5,6 +5,7 @@ import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
 import {
     FiBook,
+    FiMessageCircle,
     FiTrash2,
     FiGrid,
     FiList,
@@ -377,10 +378,10 @@ export function Library() {
             )}
             {/* Left Sidebar */}
             <aside
-                className={`${isSidebarCollapsed ? 'w-14' : 'w-40'} border-r border-border bg-background flex flex-col shrink-0 transition-all duration-300 ease-in-out relative`}
+                className={`${isSidebarCollapsed ? 'w-14' : 'w-[clamp(140px,14vw,220px)]'} border-r border-border bg-background flex flex-col shrink-0 transition-all duration-300 ease-in-out relative`}
             >
                 {/* Logo Area */}
-                <div className={`h-14 flex items-center border-b border-border ${isSidebarCollapsed ? 'justify-center px-0' : 'px-4 gap-3'}`}>
+                <div className={`h-14 flex items-center justify-center border-b border-border ${isSidebarCollapsed ? 'px-0' : 'px-4 gap-2.5'}`}>
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"
@@ -388,7 +389,7 @@ export function Library() {
                         onClick={toggleSidebar}
                     />
                     {!isSidebarCollapsed && (
-                        <h1 className="text-sm font-bold tracking-tight">Gnoril</h1>
+                        <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
                     )}
                 </div>
 
@@ -403,6 +404,14 @@ export function Library() {
 
                 {/* Navigation Links */}
                 <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
+                    <SidebarButton
+                        active={false}
+                        onClick={() => navigate('/chat')}
+                        icon={<FiMessageCircle className="w-4 h-4" />}
+                        collapsed={isSidebarCollapsed}
+                    >
+                        Chat
+                    </SidebarButton>
                     <SidebarButton
                         active={activeTab === 'library'}
                         onClick={() => navigate('/dashboard')}
@@ -511,15 +520,6 @@ export function Library() {
                                         <FiList className="w-4 h-4" />
                                     </button>
                                 </div>
-                                <div className="w-px h-6 bg-border mx-1" />
-                                <button
-                                    onClick={() => setShowUrlModal(true)}
-                                    className="px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-muted/40 transition-colors flex items-center gap-1.5 text-foreground"
-                                    title="Import PDF or EPUB from URL"
-                                >
-                                    <FiLink className="w-3.5 h-3.5" />
-                                    Import URL
-                                </button>
                             </div>
                         )}
                     </div>

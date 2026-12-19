@@ -30,7 +30,11 @@ function cosineSimilarity(a: Float32Array, b: Float32Array): number {
   return denom > 0 ? dot / denom : 0;
 }
 
-function rowToRetrieved(row: ChunkRow, score: number): RetrievedChunk {
+function rowToRetrieved(
+  row: ChunkRow,
+  score: number,
+  bookInfo?: { title?: string; author?: string }
+): RetrievedChunk {
   let coords = {};
   try {
     coords = JSON.parse(row.coordinates_json || '{}');
@@ -38,13 +42,15 @@ function rowToRetrieved(row: ChunkRow, score: number): RetrievedChunk {
     coords = {};
   }
   const metadata = {
+    book_id: row.book_id,
+    book_title: bookInfo?.title || null,
     chunk_id: row.chunk_id,
     chapter_name: row.chapter_name || null,
     text: row.text,
     coordinates: coords,
   };
   return {
-    id: `chunk_${row.chunk_id}`,
+    id: `${row.book_id}_chunk_${row.chunk_id}`,
     chunk_id: row.chunk_id,
     chapter_name: row.chapter_name || 'Unknown',
     text: row.text,
@@ -315,30 +321,76 @@ export function getEnrichedTOC(bookId: string): any[] {
     toc = [];
   }
 
-  const chapterStats = db
-    .prepare(
-      `SELECT chapter_name, MIN(chunk_id) as chunk_start, MAX(chunk_id) as chunk_end, COUNT(*) as chunk_count
-       FROM chunks WHERE book_id = ? AND chapter_name != '' GROUP BY chapter_name`
-    )
-    .all(bookId) as { chapter_name: string; chunk_start: number; chunk_end: number; chunk_count: number }[];
+  // Build contiguous chapter runs in reading order so repeated chapter labels
+  // (e.g. "1.", "2." across multiple Parts) each get their exact chunk range.
+  const chunkRows = db
+    .prepare(`SELECT chunk_id, chapter_name FROM chunks WHERE book_id = ? AND chapter_name != '' ORDER BY chunk_id ASC`)
+    .all(bookId) as { chunk_id: number; chapter_name: string }[];
 
-  const statMap = new Map(chapterStats.map((s) => [normalizeChapter(s.chapter_name), s]));
+  const runs: { chapter_name: string; norm: string; chunk_start: number; chunk_end: number; chunk_count: number }[] =
+    [];
+  for (const r of chunkRows) {
+    const norm = normalizeChapter(r.chapter_name);
+    const last = runs[runs.length - 1];
+    if (last && last.norm === norm) {
+      last.chunk_end = r.chunk_id;
+      last.chunk_count += 1;
+    } else {
+      runs.push({
+        chapter_name: r.chapter_name,
+        norm,
+        chunk_start: r.chunk_id,
+        chunk_end: r.chunk_id,
+        chunk_count: 1,
+      });
+    }
+  }
 
-  if (toc.length === 0 && chapterStats.length > 0) {
-    return chapterStats
-      .sort((a, b) => a.chunk_start - b.chunk_start)
-      .map((s, idx) => ({
-        title: s.chapter_name,
-        level: 1,
-        index: idx,
-        chunk_start: s.chunk_start,
-        chunk_end: s.chunk_end,
-        chunk_count: s.chunk_count,
-      }));
+  if (toc.length === 0 && runs.length > 0) {
+    // Compact long page-only PDFs (e.g. Page 1..300) into ~20-page buckets so we don't flood the LLM prompt
+    const allPages = runs.every((r) => /^Page\s+\d+$/i.test(r.chapter_name));
+    if (allPages && runs.length > 25) {
+      const bucketSize = Math.max(10, Math.ceil(runs.length / 15));
+      const compacted: any[] = [];
+      for (let i = 0; i < runs.length; i += bucketSize) {
+        const slice = runs.slice(i, i + bucketSize);
+        const firstPage = slice[0].chapter_name.replace(/^Page\s+/i, '');
+        const lastPage = slice[slice.length - 1].chapter_name.replace(/^Page\s+/i, '');
+        const chunkCount = slice.reduce((acc, s) => acc + s.chunk_count, 0);
+        compacted.push({
+          title: firstPage === lastPage ? `Page ${firstPage}` : `Pages ${firstPage}–${lastPage}`,
+          level: 1,
+          index: compacted.length,
+          chunk_start: slice[0].chunk_start,
+          chunk_end: slice[slice.length - 1].chunk_end,
+          chunk_count: chunkCount,
+        });
+      }
+      return compacted;
+    }
+
+    return runs.map((s, idx) => ({
+      title: s.chapter_name,
+      level: 1,
+      index: idx,
+      chunk_start: s.chunk_start,
+      chunk_end: s.chunk_end,
+      chunk_count: s.chunk_count,
+    }));
+  }
+
+  // Match TOC entries in order against contiguous runs (consuming each run once)
+  const queues = new Map<string, typeof runs>();
+  for (const run of runs) {
+    const q = queues.get(run.norm) || [];
+    q.push(run);
+    queues.set(run.norm, q);
   }
 
   return toc.map((item) => {
-    const stat = statMap.get(normalizeChapter(item.title || item.label || ''));
+    const norm = normalizeChapter(item.title || item.label || '');
+    const q = queues.get(norm);
+    const stat = q && q.length > 0 ? q.shift() : undefined;
     return stat
       ? { ...item, chunk_start: stat.chunk_start, chunk_end: stat.chunk_end, chunk_count: stat.chunk_count }
       : item;
@@ -493,7 +545,7 @@ export function searchLibrary(params: {
     perBookCount.set(row.book_id, count + 1);
 
     const meta = bookMap.get(row.book_id) || { title: 'Untitled', author: 'Unknown' };
-    const base = rowToRetrieved(row, vecMap.get(key) ?? rrf);
+    const base = rowToRetrieved(row, vecMap.get(key) ?? rrf, meta);
     chunks.push({
       ...base,
       id: `${row.book_id}_chunk_${row.chunk_id}`,
