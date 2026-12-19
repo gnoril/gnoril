@@ -79,6 +79,34 @@ export function CitationPreview({ chunk, onClose, onOpenBook }: CitationPreviewP
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // Resizable panel width (defaults to ~54% of viewport, clamped 520px–960px)
+    const [panelWidth, setPanelWidth] = useState<number>(() =>
+        Math.min(960, Math.max(540, Math.round(window.innerWidth * 0.54)))
+    );
+    const [isResizing, setIsResizing] = useState(false);
+    const draggingRef = useRef(false);
+
+    useEffect(() => {
+        const onMouseMove = (e: MouseEvent) => {
+            if (!draggingRef.current) return;
+            const next = Math.min(window.innerWidth - 360, Math.max(360, window.innerWidth - e.clientX));
+            setPanelWidth(next);
+        };
+        const onMouseUp = () => {
+            if (!draggingRef.current) return;
+            draggingRef.current = false;
+            setIsResizing(false);
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+        };
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+        return () => {
+            window.removeEventListener('mousemove', onMouseMove);
+            window.removeEventListener('mouseup', onMouseUp);
+        };
+    }, []);
+
     // PDF state
     const [numPages, setNumPages] = useState<number>(0);
     const [pdfPage, setPdfPage] = useState<number>(chunk.page_number || 1);
@@ -345,7 +373,21 @@ export function CitationPreview({ chunk, onClose, onOpenBook }: CitationPreviewP
         .join(' · ');
 
     return (
-        <aside className="w-[clamp(340px,36vw,560px)] border-l border-border bg-background flex flex-col shrink-0">
+        <aside
+            className="relative border-l border-border bg-background flex flex-col shrink-0"
+            style={{ width: panelWidth }}
+        >
+            {/* Left-edge drag resize handle */}
+            <div
+                onMouseDown={() => {
+                    draggingRef.current = true;
+                    setIsResizing(true);
+                    document.body.style.cursor = 'col-resize';
+                    document.body.style.userSelect = 'none';
+                }}
+                className="absolute left-0 top-0 bottom-0 w-1.5 -ml-0.5 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors z-20"
+                title="Drag to resize"
+            />
             <style>{`
                 .citation-pdf-preview .react-pdf__Page {
                     margin: 0 auto;
@@ -450,7 +492,10 @@ export function CitationPreview({ chunk, onClose, onOpenBook }: CitationPreviewP
 
                 {/* EPUB Preview */}
                 {!loading && !error && fileType === 'epub' && (
-                    <div ref={epubContainerRef} className="flex-1 w-full h-full overflow-hidden" />
+                    <div
+                        ref={epubContainerRef}
+                        className={`flex-1 w-full h-full overflow-hidden ${isResizing ? 'pointer-events-none' : ''}`}
+                    />
                 )}
             </div>
 
