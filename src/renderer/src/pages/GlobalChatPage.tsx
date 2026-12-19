@@ -349,7 +349,7 @@ export function GlobalChatPage() {
             <style>{`.scrollbar-none::-webkit-scrollbar { display: none; } .scrollbar-none { scrollbar-width: none; -ms-overflow-style: none; }`}</style>
             {/* Left App Sidebar */}
             <aside className="w-[clamp(140px,14vw,220px)] border-r border-border bg-background flex flex-col shrink-0">
-                <div className="h-14 flex items-center border-b border-border px-4 gap-3">
+                <div className="h-14 flex items-center justify-center border-b border-border px-4 gap-2.5">
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"

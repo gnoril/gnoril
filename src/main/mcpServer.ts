@@ -1,10 +1,13 @@
 import http from 'http';
+import fs from 'fs';
+import path from 'path';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { getDb } from './db';
+import { getDb, getUploadsDir } from './db';
 import { embedQuery } from './embeddings';
+import { extractBookMetadata, processBookJob } from './ingestion';
 import {
   hybridSearch,
   searchExactText,
@@ -395,6 +398,137 @@ function createGnorilMcpServer(): McpServer {
       const created = db.prepare(`SELECT * FROM notes WHERE id = ?`).get(id);
       return {
         content: [{ type: 'text', text: JSON.stringify({ created }, null, 2) }],
+      };
+    }
+  );
+
+  // 12. import_book_from_path
+  server.tool(
+    'import_book_from_path',
+    'Import a local EPUB or PDF file into the Gnoril library and start indexing it.',
+    {
+      file_path: z.string().min(1).describe('Absolute path to a local .epub or .pdf file'),
+      title: z.string().optional().describe('Optional title override'),
+      author: z.string().optional().describe('Optional author override'),
+    },
+    async ({ file_path, title, author }) => {
+      if (!fs.existsSync(file_path)) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: `File not found: ${file_path}` }],
+        };
+      }
+      const ext = path.extname(file_path).toLowerCase();
+      if (ext !== '.pdf' && ext !== '.epub') {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: `Unsupported file format "${ext}". Only .pdf and .epub are supported.` }],
+        };
+      }
+
+      const fileType = ext === '.pdf' ? 'pdf' : 'epub';
+      const safeName = `${Date.now()}_${path.basename(file_path).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const destPath = path.join(getUploadsDir(), safeName);
+      fs.copyFileSync(file_path, destPath);
+
+      const meta = await extractBookMetadata(destPath, fileType);
+      const db = getDb();
+      const bookId = crypto.randomUUID();
+      const finalTitle = title?.trim() || meta.title || path.basename(file_path, ext);
+      const finalAuthor = author?.trim() || meta.author || 'Unknown Author';
+
+      db.prepare(
+        `INSERT INTO books (id, title, author, file_type, file_url, cover_image_url) VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(bookId, finalTitle, finalAuthor, fileType, destPath, meta.coverUrl || '');
+
+      const jobId = crypto.randomUUID();
+      db.prepare(
+        `INSERT INTO processing_jobs (id, book_id, status, current_stage, progress_percent, progress_message)
+         VALUES (?, ?, 'pending', 'queued', 0, 'Queued via MCP...')`
+      ).run(jobId, bookId);
+
+      // Fire-and-forget indexing in background
+      processBookJob(jobId).catch((err) => {
+        console.error('[MCP] processBookJob failed:', err);
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { book_id: bookId, job_id: jobId, title: finalTitle, author: finalAuthor, file_type: fileType, status: 'queued' },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  // 13. import_book_from_url
+  server.tool(
+    'import_book_from_url',
+    'Download a remote EPUB or PDF from a URL into the Gnoril library and start indexing it.',
+    {
+      url: z.string().url().describe('Direct HTTP/HTTPS URL to a .pdf or .epub file'),
+      title: z.string().optional().describe('Optional title override'),
+      author: z.string().optional().describe('Optional author override'),
+    },
+    async ({ url, title, author }) => {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: `Failed to download URL (${resp.status} ${resp.statusText})` }],
+        };
+      }
+
+      const buf = Buffer.from(await resp.arrayBuffer());
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      const urlPath = new URL(url).pathname;
+      const isPdf =
+        contentType.includes('pdf') ||
+        urlPath.toLowerCase().endsWith('.pdf') ||
+        buf.subarray(0, 4).toString('latin1') === '%PDF';
+      const fileType = isPdf ? 'pdf' : 'epub';
+      const baseName = path.basename(urlPath).replace(/[^a-zA-Z0-9._-]/g, '_') || `imported.${fileType}`;
+      const fileName = baseName.toLowerCase().endsWith(`.${fileType}`) ? baseName : `${baseName}.${fileType}`;
+      const destPath = path.join(getUploadsDir(), `${Date.now()}_${fileName}`);
+      fs.writeFileSync(destPath, buf);
+
+      const meta = await extractBookMetadata(destPath, fileType);
+      const db = getDb();
+      const bookId = crypto.randomUUID();
+      const finalTitle = title?.trim() || meta.title || path.basename(fileName, `.${fileType}`);
+      const finalAuthor = author?.trim() || meta.author || 'Unknown Author';
+
+      db.prepare(
+        `INSERT INTO books (id, title, author, file_type, file_url, cover_image_url) VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(bookId, finalTitle, finalAuthor, fileType, destPath, meta.coverUrl || '');
+
+      const jobId = crypto.randomUUID();
+      db.prepare(
+        `INSERT INTO processing_jobs (id, book_id, status, current_stage, progress_percent, progress_message)
+         VALUES (?, ?, 'pending', 'queued', 0, 'Queued via MCP...')`
+      ).run(jobId, bookId);
+
+      processBookJob(jobId).catch((err) => {
+        console.error('[MCP] processBookJob failed:', err);
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { book_id: bookId, job_id: jobId, title: finalTitle, author: finalAuthor, file_type: fileType, status: 'queued' },
+              null,
+              2
+            ),
+          },
+        ],
       };
     }
   );
