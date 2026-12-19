@@ -34,11 +34,43 @@ interface GlobalMessage {
     citations?: LibrarySearchChunk[];
 }
 
+function normalizeCitation(c: any): LibrarySearchChunk {
+    let text = c.content || c.text || '';
+    let location = c.location || c.cfi_range;
+    let chapterName = c.chapter_name || c.chapterName || '';
+    let pageNumber = c.page_number || c.pageNumber;
+    let bookId = c.book_id || c.bookId || '';
+    let bookTitle = c.book_title || c.bookTitle || 'Book';
+    if (c.metadata_json) {
+        try {
+            const meta = JSON.parse(c.metadata_json);
+            if (!text && meta.text) text = meta.text;
+            if (!location && meta.location) location = meta.location;
+            if (!chapterName && meta.chapter_name) chapterName = meta.chapter_name;
+            if (!pageNumber && meta.page_number) pageNumber = meta.page_number;
+            if (!bookId && meta.book_id) bookId = meta.book_id;
+            if (bookTitle === 'Book' && meta.book_title) bookTitle = meta.book_title;
+        } catch {
+            // ignore bad metadata_json
+        }
+    }
+    return {
+        chunk_id: c.chunk_id || c.id,
+        book_id: bookId,
+        book_title: bookTitle,
+        chapter_name: chapterName,
+        page_number: pageNumber,
+        content: text,
+        score: c.score,
+        location,
+    };
+}
+
 function parseCitations(refsJson?: string | Record<string, string>): LibrarySearchChunk[] {
     if (!refsJson) return [];
     try {
         const parsed = typeof refsJson === 'string' ? JSON.parse(refsJson) : refsJson;
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return parsed.map(normalizeCitation);
         return [];
     } catch {
         return [];
