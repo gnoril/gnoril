@@ -236,7 +236,7 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
         }
       });
 
-      const markerToken = (idx: number) => `\u0000GNORIL_ANCHOR_${idx}\u0000`;
+      const markerToken = (idx: number) => `[[GNORIL_ANCHOR_${idx}]]`;
       const insertedOrder: { idx: number; title: string }[] = [];
 
       fragmentEntries.forEach((entry, idx) => {
@@ -249,7 +249,7 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
 
       if (insertedOrder.length > 0) {
         const rawBody = $('body').text();
-        const parts = rawBody.split(/\u0000GNORIL_ANCHOR_(\d+)\u0000/);
+        const parts = rawBody.split(/\[\[GNORIL_ANCHOR_(\d+)\]\]/);
         // parts = [preamble, idx0, text0, idx1, text1, ...]
         const preamble = (parts[0] || '').replace(/\s+/g, ' ').trim();
         if (preamble.length >= 20) {
