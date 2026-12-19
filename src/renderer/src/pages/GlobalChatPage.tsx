@@ -4,7 +4,7 @@ import {
     FiBook,
     FiBookmark,
     FiCpu,
-    FiMessageSquare,
+    FiMessageCircle,
     FiPlus,
     FiSend,
     FiSettings,
@@ -320,7 +320,7 @@ export function GlobalChatPage() {
                     <div className="space-y-1 shrink-0">
                         <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm font-medium bg-primary/10 text-primary">
                             <span className="flex items-center gap-3">
-                                <FiMessageSquare className="w-4 h-4 shrink-0" />
+                                <FiMessageCircle className="w-4 h-4 shrink-0" />
                                 <span>Chat</span>
                             </span>
                             <button

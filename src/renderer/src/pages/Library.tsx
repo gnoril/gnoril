@@ -5,7 +5,7 @@ import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
 import {
     FiBook,
-    FiMessageSquare,
+    FiMessageCircle,
     FiTrash2,
     FiGrid,
     FiList,
@@ -407,7 +407,7 @@ export function Library() {
                     <SidebarButton
                         active={false}
                         onClick={() => navigate('/chat')}
-                        icon={<FiMessageSquare className="w-4 h-4" />}
+                        icon={<FiMessageCircle className="w-4 h-4" />}
                         collapsed={isSidebarCollapsed}
                     >
                         Chat

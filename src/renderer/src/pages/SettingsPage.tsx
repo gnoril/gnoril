@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiBook, FiBookmark, FiCheck, FiCpu, FiMessageSquare, FiRefreshCw, FiServer, FiSettings, FiSun } from 'react-icons/fi';
+import { FiArrowLeft, FiBook, FiBookmark, FiCheck, FiCpu, FiMessageCircle, FiRefreshCw, FiServer, FiSettings, FiSun } from 'react-icons/fi';
 import { THEME_PALETTES, applyThemePalette, getActivePalette, ThemePalette } from '@/lib/themes';
 import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
 import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
@@ -45,7 +45,7 @@ export function SettingsPage() {
                         onClick={() => navigate('/chat')}
                         className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
                     >
-                        <FiMessageSquare className="w-4 h-4 shrink-0" />
+                        <FiMessageCircle className="w-4 h-4 shrink-0" />
                         <span>Chat</span>
                     </button>
                     <button
