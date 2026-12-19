@@ -471,29 +471,43 @@ export function GlobalChatPage() {
                                             msg.content
                                         )}
                                     </div>
-                                    {msg.citations && msg.citations.length > 0 && (
-                                        <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
-                                            {msg.citations.map((c, idx) => {
-                                                const active =
-                                                    selectedChunk?.chunk_id === c.chunk_id &&
-                                                    selectedChunk?.content === c.content;
-                                                return (
-                                                    <button
-                                                        key={c.chunk_id || idx}
-                                                        onClick={() => setSelectedChunk(c)}
-                                                        className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
-                                                            active
-                                                                ? 'bg-primary/15 border-primary/50 text-primary font-medium'
-                                                                : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                                                        }`}
-                                                    >
-                                                        [{idx + 1}] {c.book_title}
-                                                        {c.chapter_name ? ` · ${c.chapter_name}` : ''}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
+                                    {msg.citations && msg.citations.length > 0 && (() => {
+                                        const citedIndices = new Set<number>();
+                                        const matches = (msg.content || '').match(/\[(\d+)\]/g) || [];
+                                        for (const m of matches) {
+                                            const n = parseInt(m.slice(1, -1), 10);
+                                            if (n >= 1 && n <= msg.citations.length) citedIndices.add(n - 1);
+                                        }
+                                        const visible =
+                                            citedIndices.size > 0
+                                                ? msg.citations
+                                                      .map((c, idx) => ({ c, idx }))
+                                                      .filter(({ idx }) => citedIndices.has(idx))
+                                                : msg.citations.map((c, idx) => ({ c, idx }));
+                                        return (
+                                            <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
+                                                {visible.map(({ c, idx }) => {
+                                                    const active =
+                                                        selectedChunk?.chunk_id === c.chunk_id &&
+                                                        selectedChunk?.content === c.content;
+                                                    return (
+                                                        <button
+                                                            key={c.chunk_id || idx}
+                                                            onClick={() => setSelectedChunk(c)}
+                                                            className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
+                                                                active
+                                                                    ? 'bg-primary/15 border-primary/50 text-primary font-medium'
+                                                                    : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                                            }`}
+                                                        >
+                                                            [{idx + 1}] {c.book_title}
+                                                            {c.chapter_name ? ` · ${c.chapter_name}` : ''}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                             ))}
                             {loading && (
