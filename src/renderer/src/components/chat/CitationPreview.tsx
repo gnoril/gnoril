@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import ePub, { type Book, type Rendition } from 'epubjs';
 import { Document, Page, pdfjs } from 'react-pdf';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
@@ -411,29 +411,40 @@ export function CitationPreview({ chunk, onClose, onOpenBook }: CitationPreviewP
                         ref={pdfContainerRef}
                         className="flex-1 overflow-y-auto p-3 scrollbar-none citation-pdf-preview"
                     >
-                        <Document
-                            file={pdfFile}
-                            onLoadSuccess={({ numPages: total }) => setNumPages(total)}
-                            loading={
+                        <Suspense
+                            fallback={
                                 <div className="py-12 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                                     <FiLoader className="w-4 h-4 animate-spin" />
                                     <span>Rendering page...</span>
                                 </div>
                             }
-                            error={
-                                <p className="text-xs text-muted-foreground p-4">
-                                    Could not render PDF page.
-                                </p>
-                            }
                         >
-                            <Page
-                                pageNumber={Math.min(Math.max(1, pdfPage), numPages || pdfPage)}
-                                width={containerWidth}
-                                renderTextLayer={true}
-                                renderAnnotationLayer={false}
-                                onRenderTextLayerSuccess={handlePdfTextLayerRendered}
-                            />
-                        </Document>
+                            <Document
+                                file={pdfFile}
+                                suspense={false}
+                                onLoadSuccess={({ numPages: total }) => setNumPages(total)}
+                                loading={
+                                    <div className="py-12 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                                        <FiLoader className="w-4 h-4 animate-spin" />
+                                        <span>Rendering page...</span>
+                                    </div>
+                                }
+                                error={
+                                    <p className="text-xs text-muted-foreground p-4">
+                                        Could not render PDF page.
+                                    </p>
+                                }
+                            >
+                                <Page
+                                    pageNumber={Math.min(Math.max(1, pdfPage), numPages || pdfPage)}
+                                    width={containerWidth}
+                                    suspense={false}
+                                    renderTextLayer={true}
+                                    renderAnnotationLayer={false}
+                                    onRenderTextLayerSuccess={handlePdfTextLayerRendered}
+                                />
+                            </Document>
+                        </Suspense>
                     </div>
                 )}
 
