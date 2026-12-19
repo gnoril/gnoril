@@ -2,6 +2,22 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.0] - 2026-12-19
+
+### Added
+- **Global Library Chat** (`/chat`): cross-book chat view with dedicated SQLite sessions separate from per-book chats, tool-calling agent with `book_id` support across all tools, sequential citation renumbering (`[1]..[N]`), inline clickable table/markdown citations, smooth letter-by-letter streaming, and a resizable embedded EPUB/PDF `CitationPreview` sidebar (#53, #55).
+- **PDF Outline & Compact Fallback TOC**: extract embedded PDF outlines (`doc.getOutline()`) into real chapter titles during ingestion, and compact page-only fallback TOCs into readable page-range buckets (#56, #58).
+- **MCP Book Import Tools**: added `import_book_from_path` and `import_book_from_url` MCP tools so external agents can import EPUB/PDF books directly into the local library (#59, #60).
+- **Highlight Color & Style Editing**: added style selector (`background`, `text`, `underline`, `strike`) and synced active color state in `NotePopup` (#46, #47).
+- **Settings Navigation Sidebar**: kept the responsive left navigation sidebar visible on `/settings` (#52).
+
+### Fixed
+- Removed duplicate `Import URL` button in the library header (#43, #44).
+- Fixed missing highlight colors for legacy/default `style: 'highlight'` annotations loaded from SQLite (#45, #50).
+- Split EPUB spine `.xhtml` files by `#fragment` TOC anchors for accurate chapter chunk ranges (#57, #58).
+- Blended dark-mode PDF pages with the active theme background instead of pitch black (#54).
+- Replaced empty-state chat icon with a theme-aware Gnoril logo, moved **Chat** to the top with `FiMessageCircle`, and centered lowercase `gnoril` in the sidebar header (#51, #55, #60).
+
 ## [0.2.6] - 2026-12-14
 
 ### Fixed
