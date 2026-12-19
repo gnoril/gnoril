@@ -50,7 +50,7 @@ function rowToRetrieved(
     coordinates: coords,
   };
   return {
-    id: `chunk_${row.chunk_id}`,
+    id: `${row.book_id}_chunk_${row.chunk_id}`,
     chunk_id: row.chunk_id,
     chapter_name: row.chapter_name || 'Unknown',
     text: row.text,

@@ -34,19 +34,25 @@ STRATEGY:
    - Call search_library(query) to search across all indexed books, highlights, and notes.
 5. Once you have gathered enough passages, STOP calling tools and answer concisely.`;
 
+const BOOK_ID_PROP = {
+  type: ['string', 'null'],
+  description: 'Optional book_id (or book title) to target a specific book; defaults to the currently open book.',
+};
+
 const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
       name: 'search_book_content',
-      description: 'Semantic + keyword search across the book text. Returns chunks with chunk_id and chapter_name.',
+      description: 'Semantic + keyword search across a book text. Returns chunks with chunk_id and chapter_name.',
       parameters: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Search query' },
+          book_id: BOOK_ID_PROP,
           chapter_name: { type: ['string', 'null'], description: 'Optional chapter title filter' },
-          spoiler_free: { type: 'boolean', description: 'Only search up to current reading position' },
-          top_k: { type: 'integer', description: 'Number of chunks (default 5, max 12)' },
+          spoiler_free: { type: ['boolean', 'null'], description: 'Only search up to current reading position' },
+          top_k: { type: ['integer', 'null'], description: 'Number of chunks (default 5, max 12)' },
         },
         required: ['query'],
       },
@@ -56,14 +62,15 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'search_exact_text',
-      description: 'Exact substring search for character names, quotes, or specific phrases.',
+      description: 'Exact substring search for character names, quotes, or specific phrases in a book.',
       parameters: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Exact phrase or name' },
+          book_id: BOOK_ID_PROP,
           chapter_name: { type: ['string', 'null'], description: 'Optional chapter filter' },
-          spoiler_free: { type: 'boolean', description: 'Only search up to current reading position' },
-          top_k: { type: 'integer', description: 'Max hits (default 5)' },
+          spoiler_free: { type: ['boolean', 'null'], description: 'Only search up to current reading position' },
+          top_k: { type: ['integer', 'null'], description: 'Max hits (default 5)' },
         },
         required: ['query'],
       },
@@ -73,8 +80,14 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'get_book_toc',
-      description: 'Get the Table of Contents with each chapter chunk range and count.',
-      parameters: { type: 'object', properties: {}, required: [] },
+      description: 'Get the Table of Contents of a book with each chapter chunk range and count.',
+      parameters: {
+        type: 'object',
+        properties: {
+          book_id: BOOK_ID_PROP,
+        },
+        required: [],
+      },
     },
   },
   {
@@ -86,8 +99,9 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         type: 'object',
         properties: {
           chapter_name: { type: 'string', description: 'Chapter title' },
-          offset: { type: 'integer', description: '0-based offset within chapter (default 0)' },
-          limit: { type: 'integer', description: 'Chunks to fetch (default 8, max 20)' },
+          book_id: BOOK_ID_PROP,
+          offset: { type: ['integer', 'null'], description: '0-based offset within chapter (default 0)' },
+          limit: { type: ['integer', 'null'], description: 'Chunks to fetch (default 8, max 20)' },
         },
         required: ['chapter_name'],
       },
@@ -103,6 +117,7 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           start_chunk_id: { type: 'integer' },
           end_chunk_id: { type: 'integer' },
+          book_id: BOOK_ID_PROP,
         },
         required: ['start_chunk_id', 'end_chunk_id'],
       },
@@ -116,7 +131,8 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: 'object',
         properties: {
-          window: { type: 'integer', description: 'Chunks before/after (default 3, max 8)' },
+          book_id: BOOK_ID_PROP,
+          window: { type: ['integer', 'null'], description: 'Chunks before/after (default 3, max 8)' },
         },
         required: [],
       },
@@ -126,10 +142,11 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'get_user_annotations',
-      description: 'Get user highlights and inline notes for the current book.',
+      description: 'Get user highlights and inline notes for a book (or across all books in Library Chat).',
       parameters: {
         type: 'object',
         properties: {
+          book_id: BOOK_ID_PROP,
           type: { type: ['string', 'null'], description: 'Optional filter: highlight or note' },
           chapter_title: { type: ['string', 'null'], description: 'Optional chapter filter' },
         },
@@ -141,8 +158,14 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'get_user_notes',
-      description: 'Get user standalone notes for this book.',
-      parameters: { type: 'object', properties: {}, required: [] },
+      description: 'Get user standalone notes for a book (or across all books in Library Chat).',
+      parameters: {
+        type: 'object',
+        properties: {
+          book_id: BOOK_ID_PROP,
+        },
+        required: [],
+      },
     },
   },
   {
@@ -155,6 +178,7 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           title: { type: 'string' },
           content: { type: 'string' },
+          book_id: BOOK_ID_PROP,
         },
         required: ['title', 'content'],
       },
@@ -164,7 +188,7 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'list_user_books',
-      description: 'List all books in the local library.',
+      description: 'List all books in the local library with their book_ids.',
       parameters: { type: 'object', properties: {}, required: [] },
     },
   },
@@ -178,13 +202,13 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           query: { type: 'string', description: 'Search query across the entire library' },
           book_ids: {
-            type: 'array',
+            type: ['array', 'null'],
             items: { type: 'string' },
             description: 'Optional list of book_ids to restrict search to',
           },
-          top_k: { type: 'integer', description: 'Max book chunks to return (default 10, max 30)' },
-          include_annotations: { type: 'boolean', description: 'Include matching highlights (default true)' },
-          include_notes: { type: 'boolean', description: 'Include matching notes (default true)' },
+          top_k: { type: ['integer', 'null'], description: 'Max book chunks to return (default 10, max 30)' },
+          include_annotations: { type: ['boolean', 'null'], description: 'Include matching highlights (default true)' },
+          include_notes: { type: ['boolean', 'null'], description: 'Include matching notes (default true)' },
         },
         required: ['query'],
       },
@@ -261,22 +285,42 @@ export async function streamChatAgent(params: {
   }
 
   const isGlobalLibrary = params.bookId === '__library__';
+  const libraryBooks = db
+    .prepare(`SELECT id, title, author, file_type FROM books WHERE id != '__library__' ORDER BY last_opened_at DESC`)
+    .all() as { id: string; title: string; author: string; file_type: string }[];
+
+  const resolveTargetBookId = (argBookId?: string | null): string | null => {
+    const raw = (argBookId || '').trim();
+    if (raw) {
+      const exact = libraryBooks.find((b) => b.id === raw);
+      if (exact) return exact.id;
+      const lower = raw.toLowerCase();
+      const byTitle = libraryBooks.find(
+        (b) => (b.title || '').toLowerCase() === lower || (b.title || '').toLowerCase().includes(lower)
+      );
+      if (byTitle) return byTitle.id;
+      return raw;
+    }
+    return isGlobalLibrary ? null : params.bookId;
+  };
+
   let systemPrompt = SYSTEM_PROMPT;
   if (isGlobalLibrary) {
-    const libraryBooks = db
-      .prepare(`SELECT title, author, file_type FROM books WHERE id != '__library__' ORDER BY last_opened_at DESC`)
-      .all() as { title: string; author: string; file_type: string }[];
     const booksSummary =
       libraryBooks.length > 0
-        ? libraryBooks.map((b) => `- ${b.title} by ${b.author || 'Unknown'} (${b.file_type})`).join('\n')
+        ? libraryBooks
+            .map((b) => `- "${b.title}" by ${b.author || 'Unknown'} (${b.file_type}) [book_id: ${b.id}]`)
+            .join('\n')
         : '(No books in library yet.)';
     systemPrompt = `You are a smart reading assistant helping the user explore their entire local book library (Library Chat).
 You are NOT currently inside a single book.
 Books currently in the user's library:
 ${booksSummary}
 
-- Use search_library(query) to search across all indexed books, highlights, and notes to answer questions with facts and citations.
-- Use list_user_books() if you need to re-check the library list.
+Tool guidance:
+- Use search_library(query) to search across all indexed books, highlights, and notes.
+- To inspect a specific book (TOC, chapters, exact quotes, chunks, highlights, or notes), pass its book_id to get_book_toc(book_id), get_chapter_chunks(book_id, chapter_name), get_chunks_by_range(book_id, start_chunk_id, end_chunk_id), search_book_content(book_id, query), search_exact_text(book_id, query), get_user_annotations(book_id), or get_user_notes(book_id).
+- Cite retrieved passages inline using [1], [2], etc. matching the passage numbers.
 - For casual greetings (like "hi" or "hello"), reply naturally and briefly without saying no passages were found.
 - Keep answers concise, accurate, and grounded in the retrieved passages.`;
   }
@@ -296,10 +340,21 @@ ${booksSummary}
       if (!retrievedMap.has(c.id)) retrievedMap.set(c.id, c);
     }
   };
+  const toolNotes: string[] = [];
+  const bookTitleById = new Map(libraryBooks.map((b) => [b.id, b.title]));
 
-  const resolveMaxChunkId = (): number => {
-    if (!progress) return 0;
-    const res = getPassageByProgress(params.bookId, progress.current_cfi || '', progress.progress_percent || 0, 0);
+  const resolveMaxChunkId = (targetBookId: string): number => {
+    const targetProgress =
+      targetBookId === params.bookId
+        ? progress
+        : (db.prepare(`SELECT * FROM reading_progress WHERE book_id = ?`).get(targetBookId) as any);
+    if (!targetProgress) return 0;
+    const res = getPassageByProgress(
+      targetBookId,
+      targetProgress.current_cfi || '',
+      targetProgress.progress_percent || 0,
+      0
+    );
     return res.matchedChunkId;
   };
 
@@ -335,7 +390,12 @@ ${booksSummary}
       try {
         switch (tc.function.name) {
           case 'get_book_toc': {
-            const toc = getEnrichedTOC(params.bookId);
+            const targetBookId = resolveTargetBookId(args.book_id);
+            if (!targetBookId) {
+              result = 'Please specify book_id when calling get_book_toc in Library Chat. Call list_user_books to see available book_ids.';
+              break;
+            }
+            const toc = getEnrichedTOC(targetBookId);
             if (toc.length === 0) {
               result = 'No Table of Contents available.';
             } else {
@@ -354,14 +414,19 @@ ${booksSummary}
             break;
           }
           case 'get_chapter_chunks': {
+            const targetBookId = resolveTargetBookId(args.book_id);
+            if (!targetBookId) {
+              result = 'Please specify book_id when calling get_chapter_chunks in Library Chat.';
+              break;
+            }
             const res = getChapterChunks(
-              params.bookId,
+              targetBookId,
               args.chapter_name || '',
               Number(args.offset || 0),
               Number(args.limit || 8)
             );
             if (!res.matchedChapter || res.chunks.length === 0) {
-              result = `No chunks matched chapter "${args.chapter_name}". Call get_book_toc to see exact titles.`;
+              result = `No chunks matched chapter "${args.chapter_name}". Call get_book_toc(book_id="${targetBookId}") to see exact titles.`;
             } else {
               addChunks(res.chunks);
               result =
@@ -371,9 +436,14 @@ ${booksSummary}
             break;
           }
           case 'get_chunks_by_range': {
+            const targetBookId = resolveTargetBookId(args.book_id);
+            if (!targetBookId) {
+              result = 'Please specify book_id when calling get_chunks_by_range in Library Chat.';
+              break;
+            }
             const start = Number(args.start_chunk_id || 0);
             const end = Number(args.end_chunk_id ?? start);
-            const res = getChunksByRange(params.bookId, start, end);
+            const res = getChunksByRange(targetBookId, start, end);
             addChunks(res.chunks);
             result =
               res.chunks.length > 0
@@ -382,28 +452,68 @@ ${booksSummary}
             break;
           }
           case 'search_book_content': {
+            const targetBookId = resolveTargetBookId(args.book_id);
+            if (!targetBookId) {
+              // Automatically fall back to cross-book search_library when no book_id specified in Library Chat
+              const q = args.query || params.userQuery;
+              const vec = await embedQuery(q);
+              const libRes = searchLibrary({
+                queryText: q,
+                queryVector: vec,
+                topK: Number(args.top_k || 8),
+              });
+              addChunks(libRes.chunks);
+              result =
+                libRes.chunks.length > 0
+                  ? libRes.chunks
+                      .map(
+                        (c) =>
+                          `[${c.book_title} (${c.book_author}) | Chunk ${c.chunk_id} | Chapter: ${c.chapter_name} | Score: ${c.score.toFixed(2)}]\n${c.text}`
+                      )
+                      .join('\n\n')
+                  : 'No matching passages found.';
+              break;
+            }
             const q = args.query || params.userQuery;
             const vec = await embedQuery(q);
             const hits = hybridSearch({
-              bookId: params.bookId,
+              bookId: targetBookId,
               queryVector: vec,
               queryText: q,
               topK: Number(args.top_k || 5),
               chapterName: args.chapter_name || '',
-              maxChunkId: args.spoiler_free ? resolveMaxChunkId() : 0,
+              maxChunkId: args.spoiler_free ? resolveMaxChunkId(targetBookId) : 0,
             });
             addChunks(hits);
             result = hits.length > 0 ? hits.map(formatChunk).join('\n\n') : 'No matching passages found.';
             break;
           }
           case 'search_exact_text': {
+            const targetBookId = resolveTargetBookId(args.book_id);
             const q = args.query || params.userQuery;
+            if (!targetBookId) {
+              // Search exact text across all books in Library Chat
+              const allHits: RetrievedChunk[] = [];
+              for (const b of libraryBooks) {
+                const hits = searchExactText({
+                  bookId: b.id,
+                  queryText: q,
+                  topK: Number(args.top_k || 3),
+                  chapterName: args.chapter_name || '',
+                });
+                allHits.push(...hits);
+              }
+              const topHits = allHits.sort((a, b) => b.score - a.score).slice(0, Number(args.top_k || 8));
+              addChunks(topHits);
+              result = topHits.length > 0 ? topHits.map(formatChunk).join('\n\n') : `No exact matches for "${q}".`;
+              break;
+            }
             const hits = searchExactText({
-              bookId: params.bookId,
+              bookId: targetBookId,
               queryText: q,
               topK: Number(args.top_k || 5),
               chapterName: args.chapter_name || '',
-              maxChunkId: args.spoiler_free ? resolveMaxChunkId() : 0,
+              maxChunkId: args.spoiler_free ? resolveMaxChunkId(targetBookId) : 0,
             });
             addChunks(hits);
             result = hits.length > 0 ? hits.map(formatChunk).join('\n\n') : `No exact matches for "${q}".`;
@@ -416,7 +526,9 @@ ${booksSummary}
               queryText: q,
               queryVector: vec,
               topK: Number(args.top_k || 10),
-              bookIds: Array.isArray(args.book_ids) ? args.book_ids : undefined,
+              bookIds: Array.isArray(args.book_ids)
+                ? args.book_ids.map((id: string) => resolveTargetBookId(id) || id)
+                : undefined,
               includeAnnotations: args.include_annotations !== false,
               includeNotes: args.include_notes !== false,
             });
@@ -454,24 +566,36 @@ ${booksSummary}
             break;
           }
           case 'get_current_reading_passage': {
+            const targetBookId = resolveTargetBookId(args.book_id);
+            if (!targetBookId) {
+              result = 'Please specify book_id when calling get_current_reading_passage in Library Chat.';
+              break;
+            }
+            const targetProgress =
+              targetBookId === params.bookId
+                ? progress
+                : (db.prepare(`SELECT * FROM reading_progress WHERE book_id = ?`).get(targetBookId) as any);
             const res = getPassageByProgress(
-              params.bookId,
-              progress?.current_cfi || '',
-              progress?.progress_percent || 0,
+              targetBookId,
+              targetProgress?.current_cfi || '',
+              targetProgress?.progress_percent || 0,
               Number(args.window || 3)
             );
             addChunks(res.chunks);
             result =
               res.chunks.length > 0
-                ? `Current reading position around Chunk ${res.matchedChunkId} (${progress?.progress_percent || 0}%):\n\n` +
+                ? `Current reading position around Chunk ${res.matchedChunkId} (${targetProgress?.progress_percent || 0}%):\n\n` +
                   res.chunks.map(formatChunk).join('\n\n')
                 : 'No reading position recorded yet.';
             break;
           }
           case 'get_user_annotations': {
-            let rows = db
-              .prepare(`SELECT * FROM annotations WHERE book_id = ? ORDER BY created_at DESC`)
-              .all(params.bookId) as any[];
+            const targetBookId = resolveTargetBookId(args.book_id);
+            let rows = targetBookId
+              ? (db
+                  .prepare(`SELECT * FROM annotations WHERE book_id = ? ORDER BY created_at DESC`)
+                  .all(targetBookId) as any[])
+              : (db.prepare(`SELECT * FROM annotations ORDER BY created_at DESC LIMIT 50`).all() as any[]);
             if (args.type) rows = rows.filter((r) => r.type === args.type);
             if (args.chapter_title) {
               const cf = String(args.chapter_title).toLowerCase();
@@ -489,18 +613,28 @@ ${booksSummary}
             break;
           }
           case 'get_user_notes': {
-            const rows = db
-              .prepare(`SELECT title, content FROM notes WHERE book_id = ? ORDER BY updated_at DESC`)
-              .all(params.bookId) as { title: string; content: string }[];
+            const targetBookId = resolveTargetBookId(args.book_id);
+            const rows = targetBookId
+              ? (db
+                  .prepare(`SELECT title, content FROM notes WHERE book_id = ? ORDER BY updated_at DESC`)
+                  .all(targetBookId) as { title: string; content: string }[])
+              : (db
+                  .prepare(`SELECT title, content FROM notes ORDER BY updated_at DESC LIMIT 50`)
+                  .all() as { title: string; content: string }[]);
             result =
               rows.length > 0 ? rows.map((n) => `## ${n.title}\n${n.content}`).join('\n\n') : 'No standalone notes.';
             break;
           }
           case 'create_note': {
+            const targetBookId = resolveTargetBookId(args.book_id);
+            if (!targetBookId) {
+              result = 'Please specify book_id when calling create_note in Library Chat.';
+              break;
+            }
             const id = crypto.randomUUID();
             db.prepare(`INSERT INTO notes (id, book_id, title, content) VALUES (?, ?, ?, ?)`).run(
               id,
-              params.bookId,
+              targetBookId,
               args.title || 'Reading Note',
               args.content || ''
             );
@@ -508,15 +642,26 @@ ${booksSummary}
             break;
           }
           case 'list_user_books': {
-            const rows = db.prepare(`SELECT id, title, author, file_type FROM books WHERE id != '__library__' ORDER BY last_opened_at DESC`).all() as any[];
+            const rows = db
+              .prepare(`SELECT id, title, author, file_type FROM books WHERE id != '__library__' ORDER BY last_opened_at DESC`)
+              .all() as any[];
             result = rows
-              .map((b) => `- ${b.title} by ${b.author} (${b.file_type})`)
+              .map((b) => `- "${b.title}" by ${b.author || 'Unknown'} (${b.file_type}) [book_id: ${b.id}]`)
               .join('\n');
             break;
           }
         }
       } catch (err: any) {
         result = `Error running ${tc.function.name}: ${err?.message || String(err)}`;
+      }
+
+      if (
+        ['get_book_toc', 'get_user_annotations', 'get_user_notes', 'create_note', 'list_user_books'].includes(
+          tc.function.name
+        ) &&
+        result
+      ) {
+        toolNotes.push(`[${tc.function.name}]:\n${result}`);
       }
 
       agentMessages.push({
@@ -535,11 +680,29 @@ ${booksSummary}
     metadata_json: d.metadata_json,
   }));
 
-  const contextBlock =
-    docs.length > 0
-      ? `\n\n[BOOK PASSAGES — cite inline with [1], [2], etc.]:\n` +
-        docs.map((d, i) => `[${i + 1}] (${d.chapter_name}, Chunk ${d.chunk_id}): ${d.text}`).join('\n\n')
-      : '';
+  const contextParts: string[] = [];
+  if (toolNotes.length > 0) {
+    contextParts.push(`[TOOL RESULTS]:\n${toolNotes.join('\n\n')}`);
+  }
+  if (docs.length > 0) {
+    contextParts.push(
+      `[BOOK PASSAGES — cite inline with [1], [2], etc.]:\n` +
+        docs
+          .map((d, i) => {
+            let bTitle = '';
+            try {
+              const meta = JSON.parse(d.metadata_json || '{}');
+              bTitle = meta.book_title || (meta.book_id ? bookTitleById.get(meta.book_id) || '' : '');
+            } catch {
+              // ignore
+            }
+            const prefix = bTitle ? `${bTitle} — ` : '';
+            return `[${i + 1}] (${prefix}${d.chapter_name}, Chunk ${d.chunk_id}): ${d.text}`;
+          })
+          .join('\n\n')
+    );
+  }
+  const contextBlock = contextParts.length > 0 ? `\n\n${contextParts.join('\n\n')}` : '';
 
   const finalSystemPrompt = isGlobalLibrary
     ? systemPrompt
