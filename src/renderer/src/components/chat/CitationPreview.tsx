@@ -210,6 +210,11 @@ export function CitationPreview({ chunk, onClose, onOpenBook }: CitationPreviewP
 
         const palette = getActivePalette();
         rendition.themes.default({
+            html: {
+                'overflow-x': 'hidden !important',
+                'scrollbar-width': 'none !important',
+                '-ms-overflow-style': 'none !important',
+            },
             body: {
                 'background-color': `${palette.reader.bg} !important`,
                 color: `${palette.reader.fg} !important`,
@@ -218,6 +223,14 @@ export function CitationPreview({ chunk, onClose, onOpenBook }: CitationPreviewP
                 'font-size': '14px !important',
                 padding: '16px 18px !important',
                 margin: '0 !important',
+                'overflow-x': 'hidden !important',
+                'scrollbar-width': 'none !important',
+                '-ms-overflow-style': 'none !important',
+            },
+            'html::-webkit-scrollbar, body::-webkit-scrollbar': {
+                display: 'none !important',
+                width: '0 !important',
+                height: '0 !important',
             },
             'p, div, span, li, blockquote': {
                 color: `${palette.reader.fg} !important`,
@@ -399,6 +412,15 @@ export function CitationPreview({ chunk, onClose, onOpenBook }: CitationPreviewP
                 }
                 .citation-pdf-preview .react-pdf__Page__textContent {
                     color: transparent;
+                }
+                .epub-container, .epub-container * {
+                    scrollbar-width: none !important;
+                    -ms-overflow-style: none !important;
+                }
+                .epub-container::-webkit-scrollbar, .epub-container *::-webkit-scrollbar {
+                    display: none !important;
+                    width: 0 !important;
+                    height: 0 !important;
                 }
             `}</style>
 
