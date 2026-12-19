@@ -353,15 +353,6 @@ export function GlobalChatPage() {
 
             {/* Main Chat Area */}
             <main className="flex-1 flex flex-col min-w-0">
-                <header className="h-14 px-6 border-b border-border flex items-center justify-between shrink-0">
-                    <div>
-                        <h2 className="text-sm font-semibold">Library Chat</h2>
-                        <p className="text-[11px] text-muted-foreground">
-                            Search facts across all your books and preview cited chunks
-                        </p>
-                    </div>
-                </header>
-
                 <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-none">
                     {messages.length === 0 ? (
                         <div className="h-full flex flex-col items-center justify-center text-center space-y-3 text-muted-foreground">
@@ -405,17 +396,7 @@ export function GlobalChatPage() {
                                             return (
                                                 <button
                                                     key={c.chunk_id || idx}
-                                                    onClick={() => {
-                                                        if (c.book_id) {
-                                                            const params = new URLSearchParams();
-                                                            if (c.location) params.set('cfi', c.location);
-                                                            if (c.page_number) params.set('page', String(c.page_number));
-                                                            const qs = params.toString();
-                                                            navigate(`/read/${c.book_id}${qs ? `?${qs}` : ''}`);
-                                                        } else {
-                                                            setSelectedChunk(c);
-                                                        }
-                                                    }}
+                                                    onClick={() => setSelectedChunk(c)}
                                                     className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
                                                         active
                                                             ? 'bg-primary/15 border-primary/50 text-primary font-medium'
@@ -490,10 +471,27 @@ export function GlobalChatPage() {
                         </button>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto p-5 scrollbar-none">
-                        <blockquote className="text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap border-l-2 border-primary/40 pl-3">
-                            {selectedChunk.content}
-                        </blockquote>
+                    <div className="flex-1 overflow-hidden flex flex-col">
+                        {selectedChunk.book_id ? (
+                            <iframe
+                                key={`${selectedChunk.book_id}-${selectedChunk.location || selectedChunk.page_number || ''}`}
+                                src={`#/read/${selectedChunk.book_id}${(() => {
+                                    const params = new URLSearchParams();
+                                    if (selectedChunk.location) params.set('cfi', selectedChunk.location);
+                                    if (selectedChunk.page_number) params.set('page', String(selectedChunk.page_number));
+                                    const qs = params.toString();
+                                    return qs ? `?${qs}` : '';
+                                })()}`}
+                                title={selectedChunk.book_title || 'Book Preview'}
+                                className="w-full h-full border-0 bg-background"
+                            />
+                        ) : (
+                            <div className="flex-1 overflow-y-auto p-5 scrollbar-none">
+                                <blockquote className="text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap border-l-2 border-primary/40 pl-3">
+                                    {selectedChunk.content}
+                                </blockquote>
+                            </div>
+                        )}
                     </div>
 
                     {selectedChunk.book_id && (
