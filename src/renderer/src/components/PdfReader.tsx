@@ -435,9 +435,10 @@ export default function PdfReader({
                     user-select: text;
                 }
 
-                /* Dark mode: invert the rendered page only (text layer is transparent, so no filter there) */
+                /* Dark mode: soften inverted page and blend with current theme background */
                 .dark .react-pdf__Page__canvas {
-                   filter: invert(1) hue-rotate(180deg) contrast(1.5);
+                   filter: invert(0.92) hue-rotate(180deg) brightness(0.96) contrast(0.95);
+                   mix-blend-mode: lighten;
                 }
                 
                 /* Text Selection Highlight - Blue (scoped to PDF text layer, light so overlapping spans don't stack into a dark shadow) */
