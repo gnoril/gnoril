@@ -242,8 +242,28 @@ export function GlobalChatPage() {
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
-            let accumulated = '';
+            let targetContent = '';
+            let displayedContent = '';
+            let streamDone = false;
             let citations: LibrarySearchChunk[] = [];
+
+            const drainLoop = () => {
+                if (displayedContent.length < targetContent.length) {
+                    const remaining = targetContent.length - displayedContent.length;
+                    // Drain smoothly letter-by-letter, speeding up slightly if buffer grows large
+                    const step = remaining > 200 ? 8 : remaining > 80 ? 4 : remaining > 25 ? 2 : 1;
+                    displayedContent = targetContent.slice(0, displayedContent.length + step);
+                    setMessages((prev) =>
+                        prev.map((m) =>
+                            m.id === assistantMsgId ? { ...m, content: displayedContent } : m
+                        )
+                    );
+                    requestAnimationFrame(drainLoop);
+                } else if (!streamDone) {
+                    requestAnimationFrame(drainLoop);
+                }
+            };
+            requestAnimationFrame(drainLoop);
 
             while (true) {
                 const { done, value } = await reader.read();
@@ -262,21 +282,11 @@ export function GlobalChatPage() {
                         const evt = JSON.parse(payload);
                         if (evt.done) continue;
                         if (evt.error) {
-                            accumulated += evt.error;
-                            setMessages((prev) =>
-                                prev.map((m) =>
-                                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
-                                )
-                            );
+                            targetContent += evt.error;
                             continue;
                         }
                         if (typeof evt.delta === 'string') {
-                            accumulated += evt.delta;
-                            setMessages((prev) =>
-                                prev.map((m) =>
-                                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
-                                )
-                            );
+                            targetContent += evt.delta;
                         }
                         if (Array.isArray(evt.references)) {
                             citations = evt.references.map((c: any) => normalizeCitation(c, bookTitles));
@@ -290,6 +300,15 @@ export function GlobalChatPage() {
                         // ignore non-JSON SSE keepalives
                     }
                 }
+            }
+            streamDone = true;
+            // Ensure final characters finish rendering cleanly
+            if (displayedContent.length < targetContent.length) {
+                setMessages((prev) =>
+                    prev.map((m) =>
+                        m.id === assistantMsgId ? { ...m, content: targetContent } : m
+                    )
+                );
             }
         } catch (err) {
             console.error('Global chat search failed:', err);
