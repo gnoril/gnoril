@@ -39,6 +39,25 @@ function normalizeInlineCitations(content: string): string {
     return (content || '').replace(/【(\d+)[^】]*】/g, '[$1]');
 }
 
+function renumberCitations(content: string, citations: LibrarySearchChunk[] = []) {
+    const normalized = normalizeInlineCitations(content || '');
+    const map = new Map<number, number>();
+    const ordered: LibrarySearchChunk[] = [];
+    const text = normalized.replace(/\[(\d+)\]/g, (_, numStr) => {
+        const orig = parseInt(numStr, 10);
+        if (orig < 1 || orig > citations.length) return `[${orig}]`;
+        if (!map.has(orig)) {
+            map.set(orig, ordered.length + 1);
+            ordered.push(citations[orig - 1]);
+        }
+        return `[${map.get(orig)}]`;
+    });
+    return {
+        text,
+        citations: ordered.length > 0 ? ordered : citations,
+    };
+}
+
 function normalizeCitation(c: any, bookTitles?: Record<string, string>): LibrarySearchChunk {
     let text = c.content || c.text || '';
     let location = c.location || c.cfi_range || '';
@@ -477,7 +496,12 @@ export function GlobalChatPage() {
                     <>
                         <div className="flex-1 overflow-y-auto p-6 scrollbar-none">
                             <div className="max-w-6xl mx-auto w-full space-y-4">
-                            {messages.map((msg) => (
+                            {messages.map((msg) => {
+                                const renumbered =
+                                    msg.role === 'assistant'
+                                        ? renumberCitations(msg.content, msg.citations || [])
+                                        : { text: msg.content, citations: msg.citations || [] };
+                                return (
                                 <div
                                     key={msg.id}
                                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
@@ -493,11 +517,11 @@ export function GlobalChatPage() {
                                             msg.content ? (
                                                 <>
                                                     <MarkdownRenderer
-                                                        content={normalizeInlineCitations(msg.content)}
-                                                        references={msg.citations?.map((_, idx) => ({ location: String(idx) }))}
+                                                        content={renumbered.text}
+                                                        references={renumbered.citations.map((_, idx) => ({ location: String(idx) }))}
                                                         onNavigate={(loc) => {
                                                             const idx = parseInt(loc, 10);
-                                                            const target = msg.citations?.[idx];
+                                                            const target = renumbered.citations[idx];
                                                             if (target) setSelectedChunk(target);
                                                         }}
                                                     />
@@ -516,46 +540,32 @@ export function GlobalChatPage() {
                                             msg.content
                                         )}
                                     </div>
-                                    {msg.citations && msg.citations.length > 0 && (() => {
-                                        const citedIndices = new Set<number>();
-                                        const normalizedText = normalizeInlineCitations(msg.content || '');
-                                        const matches = normalizedText.match(/\[(\d+)\]/g) || [];
-                                        for (const m of matches) {
-                                            const n = parseInt(m.slice(1, -1), 10);
-                                            if (n >= 1 && n <= msg.citations.length) citedIndices.add(n - 1);
-                                        }
-                                        const visible =
-                                            citedIndices.size > 0
-                                                ? msg.citations
-                                                      .map((c, idx) => ({ c, idx }))
-                                                      .filter(({ idx }) => citedIndices.has(idx))
-                                                : msg.citations.map((c, idx) => ({ c, idx }));
-                                        return (
-                                            <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
-                                                {visible.map(({ c, idx }) => {
-                                                    const active =
-                                                        selectedChunk?.chunk_id === c.chunk_id &&
-                                                        selectedChunk?.content === c.content;
-                                                    return (
-                                                        <button
-                                                            key={c.chunk_id || idx}
-                                                            onClick={() => setSelectedChunk(c)}
-                                                            className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
-                                                                active
-                                                                    ? 'bg-primary/15 border-primary/50 text-primary font-medium'
-                                                                    : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                                                            }`}
-                                                        >
-                                                            [{idx + 1}] {c.book_title}
-                                                            {c.chapter_name ? ` · ${c.chapter_name}` : ''}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        );
-                                    })()}
+                                    {renumbered.citations.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
+                                            {renumbered.citations.map((c, idx) => {
+                                                const active =
+                                                    selectedChunk?.chunk_id === c.chunk_id &&
+                                                    selectedChunk?.content === c.content;
+                                                return (
+                                                    <button
+                                                        key={c.chunk_id || idx}
+                                                        onClick={() => setSelectedChunk(c)}
+                                                        className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
+                                                            active
+                                                                ? 'bg-primary/15 border-primary/50 text-primary font-medium'
+                                                                : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                                        }`}
+                                                    >
+                                                        [{idx + 1}] {c.book_title}
+                                                        {c.chapter_name ? ` · ${c.chapter_name}` : ''}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
-                            ))}
+                                );
+                            })}
                             {loading && (
                                 <div className="text-xs text-muted-foreground">Searching across your library...</div>
                             )}
