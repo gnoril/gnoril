@@ -347,6 +347,28 @@ export function getEnrichedTOC(bookId: string): any[] {
   }
 
   if (toc.length === 0 && runs.length > 0) {
+    // Compact long page-only PDFs (e.g. Page 1..300) into ~20-page buckets so we don't flood the LLM prompt
+    const allPages = runs.every((r) => /^Page\s+\d+$/i.test(r.chapter_name));
+    if (allPages && runs.length > 25) {
+      const bucketSize = Math.max(10, Math.ceil(runs.length / 15));
+      const compacted: any[] = [];
+      for (let i = 0; i < runs.length; i += bucketSize) {
+        const slice = runs.slice(i, i + bucketSize);
+        const firstPage = slice[0].chapter_name.replace(/^Page\s+/i, '');
+        const lastPage = slice[slice.length - 1].chapter_name.replace(/^Page\s+/i, '');
+        const chunkCount = slice.reduce((acc, s) => acc + s.chunk_count, 0);
+        compacted.push({
+          title: firstPage === lastPage ? `Page ${firstPage}` : `Pages ${firstPage}–${lastPage}`,
+          level: 1,
+          index: compacted.length,
+          chunk_start: slice[0].chunk_start,
+          chunk_end: slice[slice.length - 1].chunk_end,
+          chunk_count: chunkCount,
+        });
+      }
+      return compacted;
+    }
+
     return runs.map((s, idx) => ({
       title: s.chapter_name,
       level: 1,

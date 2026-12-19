@@ -37,7 +37,7 @@ export function SettingsPage() {
                         className="h-6 w-auto cursor-pointer dark:invert"
                         onClick={() => navigate('/dashboard')}
                     />
-                    <h1 className="text-sm font-bold tracking-tight">Gnoril</h1>
+                    <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
                 </div>
 
                 <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">

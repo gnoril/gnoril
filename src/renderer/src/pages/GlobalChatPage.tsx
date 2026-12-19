@@ -34,6 +34,30 @@ interface GlobalMessage {
     citations?: LibrarySearchChunk[];
 }
 
+function normalizeInlineCitations(content: string): string {
+    // Convert OpenAI/gpt-oss citation brackets like 【7†L1-L4】 to [7]
+    return (content || '').replace(/【(\d+)[^】]*】/g, '[$1]');
+}
+
+function renumberCitations(content: string, citations: LibrarySearchChunk[] = []) {
+    const normalized = normalizeInlineCitations(content || '');
+    const map = new Map<number, number>();
+    const ordered: LibrarySearchChunk[] = [];
+    const text = normalized.replace(/\[(\d+)\]/g, (_, numStr) => {
+        const orig = parseInt(numStr, 10);
+        if (orig < 1 || orig > citations.length) return `[${orig}]`;
+        if (!map.has(orig)) {
+            map.set(orig, ordered.length + 1);
+            ordered.push(citations[orig - 1]);
+        }
+        return `[${map.get(orig)}]`;
+    });
+    return {
+        text,
+        citations: ordered.length > 0 ? ordered : citations,
+    };
+}
+
 function normalizeCitation(c: any, bookTitles?: Record<string, string>): LibrarySearchChunk {
     let text = c.content || c.text || '';
     let location = c.location || c.cfi_range || '';
@@ -237,8 +261,28 @@ export function GlobalChatPage() {
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
-            let accumulated = '';
+            let targetContent = '';
+            let displayedContent = '';
+            let streamDone = false;
             let citations: LibrarySearchChunk[] = [];
+
+            const drainLoop = () => {
+                if (displayedContent.length < targetContent.length) {
+                    const remaining = targetContent.length - displayedContent.length;
+                    // Drain smoothly letter-by-letter, speeding up slightly if buffer grows large
+                    const step = remaining > 200 ? 8 : remaining > 80 ? 4 : remaining > 25 ? 2 : 1;
+                    displayedContent = targetContent.slice(0, displayedContent.length + step);
+                    setMessages((prev) =>
+                        prev.map((m) =>
+                            m.id === assistantMsgId ? { ...m, content: displayedContent } : m
+                        )
+                    );
+                    requestAnimationFrame(drainLoop);
+                } else if (!streamDone) {
+                    requestAnimationFrame(drainLoop);
+                }
+            };
+            requestAnimationFrame(drainLoop);
 
             while (true) {
                 const { done, value } = await reader.read();
@@ -257,21 +301,11 @@ export function GlobalChatPage() {
                         const evt = JSON.parse(payload);
                         if (evt.done) continue;
                         if (evt.error) {
-                            accumulated += evt.error;
-                            setMessages((prev) =>
-                                prev.map((m) =>
-                                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
-                                )
-                            );
+                            targetContent += evt.error;
                             continue;
                         }
                         if (typeof evt.delta === 'string') {
-                            accumulated += evt.delta;
-                            setMessages((prev) =>
-                                prev.map((m) =>
-                                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
-                                )
-                            );
+                            targetContent += evt.delta;
                         }
                         if (Array.isArray(evt.references)) {
                             citations = evt.references.map((c: any) => normalizeCitation(c, bookTitles));
@@ -285,6 +319,15 @@ export function GlobalChatPage() {
                         // ignore non-JSON SSE keepalives
                     }
                 }
+            }
+            streamDone = true;
+            // Ensure final characters finish rendering cleanly
+            if (displayedContent.length < targetContent.length) {
+                setMessages((prev) =>
+                    prev.map((m) =>
+                        m.id === assistantMsgId ? { ...m, content: targetContent } : m
+                    )
+                );
             }
         } catch (err) {
             console.error('Global chat search failed:', err);
@@ -313,7 +356,7 @@ export function GlobalChatPage() {
                         className="h-6 w-auto cursor-pointer dark:invert"
                         onClick={() => navigate('/dashboard')}
                     />
-                    <h1 className="text-sm font-bold tracking-tight">Gnoril</h1>
+                    <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
                 </div>
 
                 <nav className="flex-1 py-3 px-2 flex flex-col min-h-0 overflow-hidden">
@@ -453,7 +496,12 @@ export function GlobalChatPage() {
                     <>
                         <div className="flex-1 overflow-y-auto p-6 scrollbar-none">
                             <div className="max-w-6xl mx-auto w-full space-y-4">
-                            {messages.map((msg) => (
+                            {messages.map((msg) => {
+                                const renumbered =
+                                    msg.role === 'assistant'
+                                        ? renumberCitations(msg.content, msg.citations || [])
+                                        : { text: msg.content, citations: msg.citations || [] };
+                                return (
                                 <div
                                     key={msg.id}
                                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
@@ -466,50 +514,58 @@ export function GlobalChatPage() {
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
-                                            <MarkdownRenderer content={msg.content} />
+                                            msg.content ? (
+                                                <>
+                                                    <MarkdownRenderer
+                                                        content={renumbered.text}
+                                                        references={renumbered.citations.map((_, idx) => ({ location: String(idx) }))}
+                                                        onNavigate={(loc) => {
+                                                            const idx = parseInt(loc, 10);
+                                                            const target = renumbered.citations[idx];
+                                                            if (target) setSelectedChunk(target);
+                                                        }}
+                                                    />
+                                                    {loading && msg.id === messages[messages.length - 1]?.id && (
+                                                        <span className="inline-block w-1.5 h-3.5 ml-1 bg-primary/70 align-middle animate-pulse rounded-sm" />
+                                                    )}
+                                                </>
+                                            ) : loading && msg.id === messages[messages.length - 1]?.id ? (
+                                                <div className="flex items-center gap-1.5 py-1">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/70 animate-bounce [animation-delay:-0.3s]" />
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/70 animate-bounce [animation-delay:-0.15s]" />
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/70 animate-bounce" />
+                                                </div>
+                                            ) : null
                                         ) : (
                                             msg.content
                                         )}
                                     </div>
-                                    {msg.citations && msg.citations.length > 0 && (() => {
-                                        const citedIndices = new Set<number>();
-                                        const matches = (msg.content || '').match(/\[(\d+)\]/g) || [];
-                                        for (const m of matches) {
-                                            const n = parseInt(m.slice(1, -1), 10);
-                                            if (n >= 1 && n <= msg.citations.length) citedIndices.add(n - 1);
-                                        }
-                                        const visible =
-                                            citedIndices.size > 0
-                                                ? msg.citations
-                                                      .map((c, idx) => ({ c, idx }))
-                                                      .filter(({ idx }) => citedIndices.has(idx))
-                                                : msg.citations.map((c, idx) => ({ c, idx }));
-                                        return (
-                                            <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
-                                                {visible.map(({ c, idx }) => {
-                                                    const active =
-                                                        selectedChunk?.chunk_id === c.chunk_id &&
-                                                        selectedChunk?.content === c.content;
-                                                    return (
-                                                        <button
-                                                            key={c.chunk_id || idx}
-                                                            onClick={() => setSelectedChunk(c)}
-                                                            className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
-                                                                active
-                                                                    ? 'bg-primary/15 border-primary/50 text-primary font-medium'
-                                                                    : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
-                                                            }`}
-                                                        >
-                                                            [{idx + 1}] {c.book_title}
-                                                            {c.chapter_name ? ` · ${c.chapter_name}` : ''}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        );
-                                    })()}
+                                    {renumbered.citations.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
+                                            {renumbered.citations.map((c, idx) => {
+                                                const active =
+                                                    selectedChunk?.chunk_id === c.chunk_id &&
+                                                    selectedChunk?.content === c.content;
+                                                return (
+                                                    <button
+                                                        key={c.chunk_id || idx}
+                                                        onClick={() => setSelectedChunk(c)}
+                                                        className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors text-left ${
+                                                            active
+                                                                ? 'bg-primary/15 border-primary/50 text-primary font-medium'
+                                                                : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                                        }`}
+                                                    >
+                                                        [{idx + 1}] {c.book_title}
+                                                        {c.chapter_name ? ` · ${c.chapter_name}` : ''}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
-                            ))}
+                                );
+                            })}
                             {loading && (
                                 <div className="text-xs text-muted-foreground">Searching across your library...</div>
                             )}

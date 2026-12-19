@@ -389,7 +389,7 @@ export function Library() {
                         onClick={toggleSidebar}
                     />
                     {!isSidebarCollapsed && (
-                        <h1 className="text-sm font-bold tracking-tight">Gnoril</h1>
+                        <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
                     )}
                 </div>
 

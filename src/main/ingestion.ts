@@ -115,9 +115,39 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
     if (id && href) manifest.set(id, href);
   });
 
-  // Parse TOC (EPUB3 nav or EPUB2 toc.ncx) -> href -> title
-  const hrefToChapter = new Map<string, { title: string; level: number }>();
+  // Parse TOC (EPUB3 nav or EPUB2 toc.ncx), preserving #fragment anchors and nesting levels
+  interface RawTocEntry {
+    title: string;
+    level: number;
+    filePath: string;
+    fragment: string | null;
+  }
+  const fileToTocEntries = new Map<string, RawTocEntry[]>();
   const toc: ParsedTOCEntry[] = [];
+
+  const addTocEntry = (baseDir: string, rawHref: string, title: string, level: number) => {
+    const [hrefPart, fragPart] = rawHref.split('#');
+    if (!hrefPart || !title) return;
+    let decoded = hrefPart;
+    try {
+      decoded = decodeURIComponent(hrefPart);
+    } catch {
+      // keep raw
+    }
+    const resolvedFromBase = baseDir === '.' ? path.posix.normalize(decoded) : path.posix.normalize(path.posix.join(baseDir, decoded));
+    const relToOpf = opfDir === '.' ? resolvedFromBase : path.posix.relative(opfDir, resolvedFromBase);
+    const cleanFile = path.posix.normalize(relToOpf);
+    const fragment = fragPart ? fragPart.trim() : null;
+
+    const existing = fileToTocEntries.get(cleanFile) || [];
+    // Deduplicate identical file + fragment + title
+    if (!existing.some((e) => e.fragment === fragment && e.title === title)) {
+      const entry: RawTocEntry = { title, level, filePath: cleanFile, fragment };
+      existing.push(entry);
+      fileToTocEntries.set(cleanFile, existing);
+      toc.push({ title, level, index: toc.length });
+    }
+  };
 
   const navItem = $opf('manifest item[properties~="nav"]').attr('href');
   const ncxId = $opf('spine').attr('toc');
@@ -125,41 +155,42 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
 
   if (navItem) {
     const navPath = opfDir === '.' ? navItem : path.posix.join(opfDir, navItem);
+    const navDir = path.posix.dirname(navPath);
     const navHtml = await zip.file(decodeURIComponent(navPath))?.async('text');
     if (navHtml) {
       const $nav = cheerio.load(navHtml);
-      $nav('nav a').each((idx, el) => {
-        const href = ($nav(el).attr('href') || '').split('#')[0];
+      const tocNav = $nav('nav[epub\\:type="toc"], nav[role="doc-toc"]').first();
+      const rootNav = tocNav.length > 0 ? tocNav : $nav('nav').first();
+      rootNav.find('a').each((_, el) => {
+        const href = $nav(el).attr('href') || '';
         const title = $nav(el).text().replace(/\s+/g, ' ').trim();
-        if (href && title) {
-          const clean = path.posix.normalize(href);
-          if (!hrefToChapter.has(clean)) {
-            hrefToChapter.set(clean, { title, level: 1 });
-            toc.push({ title, level: 1, index: idx });
-          }
-        }
+        const level = Math.max(1, $nav(el).parents('ol, ul').length);
+        addTocEntry(navDir, href, title, level);
       });
     }
   } else if (ncxHref) {
     const ncxPath = opfDir === '.' ? ncxHref : path.posix.join(opfDir, ncxHref);
+    const ncxDir = path.posix.dirname(ncxPath);
     const ncxXml = await zip.file(decodeURIComponent(ncxPath))?.async('text');
     if (ncxXml) {
       const $ncx = cheerio.load(ncxXml, { xmlMode: true });
-      $ncx('navPoint').each((idx, el) => {
+      $ncx('navPoint').each((_, el) => {
         const title = $ncx(el).children('navLabel').text().replace(/\s+/g, ' ').trim();
-        const src = ($ncx(el).children('content').attr('src') || '').split('#')[0];
-        if (src && title) {
-          const clean = path.posix.normalize(src);
-          if (!hrefToChapter.has(clean)) {
-            hrefToChapter.set(clean, { title, level: 1 });
-            toc.push({ title, level: 1, index: idx });
-          }
-        }
+        const src = $ncx(el).children('content').attr('src') || '';
+        const level = Math.max(1, $ncx(el).parents('navPoint').length + 1);
+        addTocEntry(ncxDir, src, title, level);
       });
     }
   }
 
-  // Walk spine in reading order, forward-filling chapter names
+  // Build basename fallback index for EPUBs with inconsistent relative paths
+  const basenameToTocEntries = new Map<string, RawTocEntry[]>();
+  for (const [k, entries] of fileToTocEntries.entries()) {
+    const base = path.posix.basename(k);
+    if (!basenameToTocEntries.has(base)) basenameToTocEntries.set(base, entries);
+  }
+
+  // Walk spine in reading order, splitting by referenced #fragment anchors when present
   const sections: ParsedSection[] = [];
   let lastChapter = 'Beginning';
   let spineIdx = 0;
@@ -179,18 +210,81 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
     const html = await file.async('text');
     const $ = cheerio.load(html);
     $('script, style').remove();
+
+    const cleanHref = path.posix.normalize(href);
+    const entries =
+      fileToTocEntries.get(cleanHref) ||
+      basenameToTocEntries.get(path.posix.basename(cleanHref)) ||
+      [];
+
+    const cfi = `epubcfi(/6/${spineIdx * 2}!/4/2/1:0)`;
+    const fragmentEntries = entries.filter((e) => Boolean(e.fragment));
+
+    if (fragmentEntries.length > 0 && entries.length > 1) {
+      // Check if there is a top-of-file entry (without fragment)
+      const fileTopEntry = entries.find((e) => !e.fragment);
+      if (fileTopEntry) {
+        lastChapter = fileTopEntry.title;
+      }
+
+      // Build map of id -> element inside body to avoid CSS selector escaping issues
+      const idMap = new Map<string, ReturnType<typeof $>>();
+      $('body [id], body [name]').each((_, el) => {
+        const idAttr = $(el).attr('id') || $(el).attr('name');
+        if (idAttr && !idMap.has(idAttr)) {
+          idMap.set(idAttr, $(el));
+        }
+      });
+
+      const markerToken = (idx: number) => `[[GNORIL_ANCHOR_${idx}]]`;
+      const insertedOrder: { idx: number; title: string }[] = [];
+
+      fragmentEntries.forEach((entry, idx) => {
+        const target = entry.fragment ? idMap.get(entry.fragment) : undefined;
+        if (target) {
+          target.before(markerToken(idx));
+          insertedOrder.push({ idx, title: entry.title });
+        }
+      });
+
+      if (insertedOrder.length > 0) {
+        const rawBody = $('body').text();
+        const parts = rawBody.split(/\[\[GNORIL_ANCHOR_(\d+)\]\]/);
+        // parts = [preamble, idx0, text0, idx1, text1, ...]
+        const preamble = (parts[0] || '').replace(/\s+/g, ' ').trim();
+        if (preamble.length >= 20) {
+          sections.push({
+            chapterName: lastChapter,
+            text: preamble,
+            cfiStart: cfi,
+            xhtmlPath: href,
+          });
+        }
+        const titleByIdx = new Map(insertedOrder.map((x) => [String(x.idx), x.title]));
+        for (let i = 1; i < parts.length; i += 2) {
+          const anchorTitle = titleByIdx.get(parts[i]);
+          if (anchorTitle) lastChapter = anchorTitle;
+          const sliceText = (parts[i + 1] || '').replace(/\s+/g, ' ').trim();
+          if (sliceText.length >= 20) {
+            sections.push({
+              chapterName: lastChapter,
+              text: sliceText,
+              cfiStart: cfi,
+              xhtmlPath: href,
+            });
+          }
+        }
+        continue;
+      }
+    }
+
     const text = $('body').text().replace(/\s+/g, ' ').trim();
     if (text.length < 20) continue;
 
-    const cleanHref = path.posix.normalize(href);
-    const matched =
-      hrefToChapter.get(cleanHref) ||
-      hrefToChapter.get(path.posix.basename(cleanHref));
-    if (matched) {
-      lastChapter = matched.title;
+    if (entries.length > 0) {
+      lastChapter = entries[0].title;
     }
 
-    const cfi = `epubcfi(/6/${spineIdx * 2}!/4/2/1:0)`;
     sections.push({
       chapterName: lastChapter,
       text,
@@ -207,6 +301,69 @@ async function parsePdf(filePath: string): Promise<{ sections: ParsedSection[]; 
   const data = new Uint8Array(fs.readFileSync(filePath));
   const doc = await pdfjs.getDocument({ data, useSystemFonts: true }).promise;
 
+  // Extract embedded PDF outline (bookmarks/TOC) and resolve destinations to 1-based page numbers
+  const toc: ParsedTOCEntry[] = [];
+  const outlineEntries: { title: string; level: number; pageNumber: number }[] = [];
+
+  const resolveDestPage = async (dest: any): Promise<number | null> => {
+    try {
+      let resolved = dest;
+      if (typeof dest === 'string') {
+        resolved = await doc.getDestination(dest);
+      }
+      if (!Array.isArray(resolved) || resolved.length === 0) return null;
+      const ref = resolved[0];
+      if (typeof ref === 'number') {
+        return ref + 1;
+      }
+      if (ref && typeof ref === 'object') {
+        const pageIndex = await doc.getPageIndex(ref);
+        return pageIndex + 1;
+      }
+    } catch {
+      // ignore unresolvable outline destination
+    }
+    return null;
+  };
+
+  const walkOutline = async (items: any[], level: number) => {
+    for (const item of items) {
+      const title = String(item?.title || '').replace(/\s+/g, ' ').trim();
+      const pageNum = item?.dest ? await resolveDestPage(item.dest) : null;
+      if (title && pageNum !== null && pageNum >= 1 && pageNum <= doc.numPages) {
+        outlineEntries.push({ title, level, pageNumber: pageNum });
+        toc.push({ title, level, index: toc.length });
+      }
+      if (Array.isArray(item?.items) && item.items.length > 0) {
+        await walkOutline(item.items, level + 1);
+      }
+    }
+  };
+
+  try {
+    const outline = await doc.getOutline();
+    if (Array.isArray(outline) && outline.length > 0) {
+      await walkOutline(outline, 1);
+    }
+  } catch {
+    // PDF has no readable outline; fall back to page labels
+  }
+
+  // Sort outline entries by page number (preserving order on same page) to forward-fill chapter names
+  const sortedOutline = [...outlineEntries].sort((a, b) => a.pageNumber - b.pageNumber);
+  const getChapterForPage = (pageNum: number): string => {
+    if (sortedOutline.length === 0) return `Page ${pageNum}`;
+    let matched: string | null = null;
+    for (const entry of sortedOutline) {
+      if (entry.pageNumber <= pageNum) {
+        matched = entry.title;
+      } else {
+        break;
+      }
+    }
+    return matched || `Page ${pageNum}`;
+  };
+
   const sections: ParsedSection[] = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
@@ -218,14 +375,14 @@ async function parsePdf(filePath: string): Promise<{ sections: ParsedSection[]; 
       .trim();
     if (text.length > 10) {
       sections.push({
-        chapterName: `Page ${p}`,
+        chapterName: getChapterForPage(p),
         text,
         pageNumber: p,
       });
     }
   }
 
-  return { sections, toc: [] };
+  return { sections, toc };
 }
 
 function chunkSections(sections: ParsedSection[], targetChars = 850, overlapChars = 120) {
