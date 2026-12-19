@@ -42,6 +42,13 @@ export function SettingsPage() {
 
                 <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
                     <button
+                        onClick={() => navigate('/chat')}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+                    >
+                        <FiMessageSquare className="w-4 h-4 shrink-0" />
+                        <span>Chat</span>
+                    </button>
+                    <button
                         onClick={() => navigate('/dashboard')}
                         className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
                     >
@@ -61,13 +68,6 @@ export function SettingsPage() {
                     >
                         <FiCpu className="w-4 h-4 shrink-0" />
                         <span>Processing</span>
-                    </button>
-                    <button
-                        onClick={() => navigate('/chat')}
-                        className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
-                    >
-                        <FiMessageSquare className="w-4 h-4 shrink-0" />
-                        <span>Chat</span>
                     </button>
                 </nav>
 

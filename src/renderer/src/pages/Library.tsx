@@ -405,6 +405,14 @@ export function Library() {
                 {/* Navigation Links */}
                 <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
                     <SidebarButton
+                        active={false}
+                        onClick={() => navigate('/chat')}
+                        icon={<FiMessageSquare className="w-4 h-4" />}
+                        collapsed={isSidebarCollapsed}
+                    >
+                        Chat
+                    </SidebarButton>
+                    <SidebarButton
                         active={activeTab === 'library'}
                         onClick={() => navigate('/dashboard')}
                         icon={<FiBook className="w-4 h-4" />}
@@ -427,14 +435,6 @@ export function Library() {
                         collapsed={isSidebarCollapsed}
                     >
                         Processing
-                    </SidebarButton>
-                    <SidebarButton
-                        active={false}
-                        onClick={() => navigate('/chat')}
-                        icon={<FiMessageSquare className="w-4 h-4" />}
-                        collapsed={isSidebarCollapsed}
-                    >
-                        Chat
                     </SidebarButton>
                 </nav>
 
