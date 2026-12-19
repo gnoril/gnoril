@@ -355,7 +355,7 @@ export function GlobalChatPage() {
             <main className="flex-1 flex flex-col min-w-0">
                 {messages.length === 0 ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-6">
-                        <div className="w-full max-w-2xl flex flex-col items-center text-center space-y-5">
+                        <div className="w-full max-w-6xl flex flex-col items-center text-center space-y-5">
                             <img
                                 src="./gnoril.png"
                                 alt="Gnoril"
@@ -396,14 +396,15 @@ export function GlobalChatPage() {
                     </div>
                 ) : (
                     <>
-                        <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-none">
+                        <div className="flex-1 overflow-y-auto p-6 scrollbar-none">
+                            <div className="max-w-6xl mx-auto w-full space-y-4">
                             {messages.map((msg) => (
                                 <div
                                     key={msg.id}
                                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                                 >
                                     <div
-                                        className={`max-w-2xl rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
+                                        className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
                                             msg.role === 'user'
                                                 ? 'bg-primary text-primary-foreground'
                                                 : 'bg-muted/40 border border-border text-foreground'
@@ -416,7 +417,7 @@ export function GlobalChatPage() {
                                         )}
                                     </div>
                                     {msg.citations && msg.citations.length > 0 && (
-                                        <div className="flex flex-wrap gap-1.5 mt-2 max-w-2xl">
+                                        <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
                                             {msg.citations.map((c, idx) => {
                                                 const active =
                                                     selectedChunk?.chunk_id === c.chunk_id &&
@@ -444,6 +445,7 @@ export function GlobalChatPage() {
                                 <div className="text-xs text-muted-foreground">Searching across your library...</div>
                             )}
                             <div ref={bottomRef} />
+                            </div>
                         </div>
 
                         <div className="p-4 shrink-0">
@@ -452,7 +454,7 @@ export function GlobalChatPage() {
                                     e.preventDefault();
                                     handleSend();
                                 }}
-                                className="relative max-w-3xl mx-auto"
+                                className="relative max-w-6xl mx-auto"
                             >
                                 <input
                                     type="text"
@@ -504,7 +506,7 @@ export function GlobalChatPage() {
                         {selectedChunk.book_id ? (
                             <iframe
                                 key={`${selectedChunk.book_id}-${selectedChunk.location || selectedChunk.page_number || ''}`}
-                                src={`#/read/${selectedChunk.book_id}${(() => {
+                                src={`${window.location.origin}${window.location.pathname}#/read/${selectedChunk.book_id}${(() => {
                                     const params = new URLSearchParams();
                                     if (selectedChunk.location) params.set('cfi', selectedChunk.location);
                                     if (selectedChunk.page_number) params.set('page', String(selectedChunk.page_number));
