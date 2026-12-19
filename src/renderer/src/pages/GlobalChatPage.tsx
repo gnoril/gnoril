@@ -471,15 +471,28 @@ export function GlobalChatPage() {
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
-                                            <MarkdownRenderer
-                                                content={normalizeInlineCitations(msg.content)}
-                                                references={msg.citations?.map((_, idx) => ({ location: String(idx) }))}
-                                                onNavigate={(loc) => {
-                                                    const idx = parseInt(loc, 10);
-                                                    const target = msg.citations?.[idx];
-                                                    if (target) setSelectedChunk(target);
-                                                }}
-                                            />
+                                            msg.content ? (
+                                                <>
+                                                    <MarkdownRenderer
+                                                        content={normalizeInlineCitations(msg.content)}
+                                                        references={msg.citations?.map((_, idx) => ({ location: String(idx) }))}
+                                                        onNavigate={(loc) => {
+                                                            const idx = parseInt(loc, 10);
+                                                            const target = msg.citations?.[idx];
+                                                            if (target) setSelectedChunk(target);
+                                                        }}
+                                                    />
+                                                    {loading && msg.id === messages[messages.length - 1]?.id && (
+                                                        <span className="inline-block w-1.5 h-3.5 ml-1 bg-primary/70 align-middle animate-pulse rounded-sm" />
+                                                    )}
+                                                </>
+                                            ) : loading && msg.id === messages[messages.length - 1]?.id ? (
+                                                <div className="flex items-center gap-1.5 py-1">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/70 animate-bounce [animation-delay:-0.3s]" />
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/70 animate-bounce [animation-delay:-0.15s]" />
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/70 animate-bounce" />
+                                                </div>
+                                            ) : null
                                         ) : (
                                             msg.content
                                         )}
