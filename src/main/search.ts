@@ -321,30 +321,54 @@ export function getEnrichedTOC(bookId: string): any[] {
     toc = [];
   }
 
-  const chapterStats = db
-    .prepare(
-      `SELECT chapter_name, MIN(chunk_id) as chunk_start, MAX(chunk_id) as chunk_end, COUNT(*) as chunk_count
-       FROM chunks WHERE book_id = ? AND chapter_name != '' GROUP BY chapter_name`
-    )
-    .all(bookId) as { chapter_name: string; chunk_start: number; chunk_end: number; chunk_count: number }[];
+  // Build contiguous chapter runs in reading order so repeated chapter labels
+  // (e.g. "1.", "2." across multiple Parts) each get their exact chunk range.
+  const chunkRows = db
+    .prepare(`SELECT chunk_id, chapter_name FROM chunks WHERE book_id = ? AND chapter_name != '' ORDER BY chunk_id ASC`)
+    .all(bookId) as { chunk_id: number; chapter_name: string }[];
 
-  const statMap = new Map(chapterStats.map((s) => [normalizeChapter(s.chapter_name), s]));
+  const runs: { chapter_name: string; norm: string; chunk_start: number; chunk_end: number; chunk_count: number }[] =
+    [];
+  for (const r of chunkRows) {
+    const norm = normalizeChapter(r.chapter_name);
+    const last = runs[runs.length - 1];
+    if (last && last.norm === norm) {
+      last.chunk_end = r.chunk_id;
+      last.chunk_count += 1;
+    } else {
+      runs.push({
+        chapter_name: r.chapter_name,
+        norm,
+        chunk_start: r.chunk_id,
+        chunk_end: r.chunk_id,
+        chunk_count: 1,
+      });
+    }
+  }
 
-  if (toc.length === 0 && chapterStats.length > 0) {
-    return chapterStats
-      .sort((a, b) => a.chunk_start - b.chunk_start)
-      .map((s, idx) => ({
-        title: s.chapter_name,
-        level: 1,
-        index: idx,
-        chunk_start: s.chunk_start,
-        chunk_end: s.chunk_end,
-        chunk_count: s.chunk_count,
-      }));
+  if (toc.length === 0 && runs.length > 0) {
+    return runs.map((s, idx) => ({
+      title: s.chapter_name,
+      level: 1,
+      index: idx,
+      chunk_start: s.chunk_start,
+      chunk_end: s.chunk_end,
+      chunk_count: s.chunk_count,
+    }));
+  }
+
+  // Match TOC entries in order against contiguous runs (consuming each run once)
+  const queues = new Map<string, typeof runs>();
+  for (const run of runs) {
+    const q = queues.get(run.norm) || [];
+    q.push(run);
+    queues.set(run.norm, q);
   }
 
   return toc.map((item) => {
-    const stat = statMap.get(normalizeChapter(item.title || item.label || ''));
+    const norm = normalizeChapter(item.title || item.label || '');
+    const q = queues.get(norm);
+    const stat = q && q.length > 0 ? q.shift() : undefined;
     return stat
       ? { ...item, chunk_start: stat.chunk_start, chunk_end: stat.chunk_end, chunk_count: stat.chunk_count }
       : item;

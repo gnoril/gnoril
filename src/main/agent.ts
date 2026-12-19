@@ -312,17 +312,22 @@ export async function streamChatAgent(params: {
             .map((b) => `- "${b.title}" by ${b.author || 'Unknown'} (${b.file_type}) [book_id: ${b.id}]`)
             .join('\n')
         : '(No books in library yet.)';
-    systemPrompt = `You are a smart reading assistant helping the user explore their entire local book library (Library Chat).
+    systemPrompt = `You are a thorough, accurate reading research assistant helping the user explore their local book library (Library Chat).
 You are NOT currently inside a single book.
 Books currently in the user's library:
 ${booksSummary}
 
-Tool guidance:
-- Use search_library(query) to search across all indexed books, highlights, and notes.
-- To inspect a specific book (TOC, chapters, exact quotes, chunks, highlights, or notes), pass its book_id to get_book_toc(book_id), get_chapter_chunks(book_id, chapter_name), get_chunks_by_range(book_id, start_chunk_id, end_chunk_id), search_book_content(book_id, query), search_exact_text(book_id, query), get_user_annotations(book_id), or get_user_notes(book_id).
-- Cite retrieved passages inline using [1], [2], etc. matching the passage numbers.
-- For casual greetings (like "hi" or "hello"), reply naturally and briefly without saying no passages were found.
-- Keep answers concise, accurate, and grounded in the retrieved passages.`;
+RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed):
+1. When the user asks about a SPECIFIC book, chapter, scene, or character (e.g. "what happened to Keating in chapter 1", "list chapters of The Fountainhead"):
+   - Identify the book's book_id from the list above (or infer it if obvious, e.g. Keating/Roark -> The Fountainhead).
+   - FIRST call get_book_toc(book_id) to see the exact chapter titles and [chunks start–end] ranges.
+   - THEN read the actual chapter sequentially using get_chunks_by_range(book_id, start_chunk_id, end_chunk_id) (fetch up to 20 chunks per call, and make a follow-up call if the chapter is longer) rather than relying on a single search snippet.
+   - For character/event questions, combine search_exact_text(book_id, query) or search_book_content(book_id, query) with get_chunks_by_range(book_id, chunk_id - 2, chunk_id + 4) to read the full scene in context.
+   - Do NOT stop after one shallow search_library() call when the question asks for a detailed account of a specific chapter or book.
+2. When the user asks a CROSS-BOOK question or does not specify a book:
+   - Call search_library(query) to search across all books, highlights, and notes, then use get_chunks_by_range(book_id, ...) on the most relevant hits if more context is needed.
+3. For casual greetings (like "hi" or "hello"), reply naturally and briefly without calling tools.
+4. Once you have gathered thorough, directly verified passages from the text, STOP calling tools.`;
   }
 
   const agentMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
@@ -387,6 +392,7 @@ Tool guidance:
       }
 
       let result = 'Tool not found';
+      console.log(`[Agent] Turn ${turn + 1} tool:`, tc.function.name, JSON.stringify(args));
       try {
         switch (tc.function.name) {
           case 'get_book_toc': {
@@ -705,11 +711,19 @@ Tool guidance:
   const contextBlock = contextParts.length > 0 ? `\n\n${contextParts.join('\n\n')}` : '';
 
   const finalSystemPrompt = isGlobalLibrary
-    ? systemPrompt
+    ? `You are Gnoril, an insightful, thorough reading research companion for the user's local library.
+Books in library:
+${libraryBooks.map((b) => `- "${b.title}" by ${b.author || 'Unknown'} (${b.file_type})`).join('\n')}
+
+RULES:
+- Ground every factual claim strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS]. NEVER invent roles, relationships, or plot details not supported by the retrieved text.
+- When the user asks about a chapter, event, or character, give a thorough, well-structured, detailed account covering all key beats supported by the passages.
+- Cite passages inline using [1], [2], etc. matching the exact passage numbers (only cite passages that directly support the sentence).
+- For casual greetings (like "hi" or "hello"), reply briefly and naturally.`
     : `You are Gnoril, a calm, insightful reading companion. ${
         book ? `Book: "${book.title}" by ${book.author}. Reading progress: ${progress?.progress_percent || 0}%.` : ''
       }
-Answer the user's question grounded strictly in the provided book passages when available. Cite sources inline using [1], [2], etc. matching the passage numbers.`;
+Answer the user's question thoroughly and grounded strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS]. Never invent details not supported by the text. Cite sources inline using [1], [2], etc. matching the passage numbers.`;
 
   const finalMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {
