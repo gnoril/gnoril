@@ -44,7 +44,7 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Search query' },
-          chapter_name: { type: 'string', description: 'Optional chapter title filter' },
+          chapter_name: { type: ['string', 'null'], description: 'Optional chapter title filter' },
           spoiler_free: { type: 'boolean', description: 'Only search up to current reading position' },
           top_k: { type: 'integer', description: 'Number of chunks (default 5, max 12)' },
         },
