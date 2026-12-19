@@ -34,6 +34,11 @@ interface GlobalMessage {
     citations?: LibrarySearchChunk[];
 }
 
+function normalizeInlineCitations(content: string): string {
+    // Convert OpenAI/gpt-oss citation brackets like 【7†L1-L4】 to [7]
+    return (content || '').replace(/【(\d+)[^】]*】/g, '[$1]');
+}
+
 function normalizeCitation(c: any, bookTitles?: Record<string, string>): LibrarySearchChunk {
     let text = c.content || c.text || '';
     let location = c.location || c.cfi_range || '';
@@ -466,14 +471,23 @@ export function GlobalChatPage() {
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
-                                            <MarkdownRenderer content={msg.content} />
+                                            <MarkdownRenderer
+                                                content={normalizeInlineCitations(msg.content)}
+                                                references={msg.citations?.map((_, idx) => ({ location: String(idx) }))}
+                                                onNavigate={(loc) => {
+                                                    const idx = parseInt(loc, 10);
+                                                    const target = msg.citations?.[idx];
+                                                    if (target) setSelectedChunk(target);
+                                                }}
+                                            />
                                         ) : (
                                             msg.content
                                         )}
                                     </div>
                                     {msg.citations && msg.citations.length > 0 && (() => {
                                         const citedIndices = new Set<number>();
-                                        const matches = (msg.content || '').match(/\[(\d+)\]/g) || [];
+                                        const normalizedText = normalizeInlineCitations(msg.content || '');
+                                        const matches = normalizedText.match(/\[(\d+)\]/g) || [];
                                         for (const m of matches) {
                                             const n = parseInt(m.slice(1, -1), 10);
                                             if (n >= 1 && n <= msg.citations.length) citedIndices.add(n - 1);
