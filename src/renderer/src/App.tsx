@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Library, BookReader, SettingsPage } from './pages';
+import { Library, BookReader, SettingsPage, GlobalChatPage } from './pages';
 import { TooltipProvider } from "@/components/ui/tooltip";
 import './App.css';
 
@@ -31,6 +31,7 @@ function App() {
             <Route path="/highlights" element={<Library />} />
             <Route path="/processing" element={<Library />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/chat" element={<GlobalChatPage />} />
 
             {/* Book Reader */}
             <Route path="/book/:bookId/*" element={<BookReader />} />
