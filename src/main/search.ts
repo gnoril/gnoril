@@ -94,6 +94,16 @@ function matchChapterName(bookId: string, query: string): string | null {
   return bestScore > 0 ? best : null;
 }
 
+function keywordTokens(text: string): string[] {
+  // Keep combining marks with their base letters, including decomposed accents.
+  const tokens = text.match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) ?? [];
+  return tokens.filter((t) => t.length >= 2);
+}
+
+function buildFtsQuery(tokens: string[]): string {
+  return tokens.slice(0, 8).map((t) => `"${t}"`).join(' OR ');
+}
+
 export function hybridSearch(params: {
   bookId: string;
   queryVector: Float32Array;
@@ -136,14 +146,7 @@ export function hybridSearch(params: {
 
   // FTS5 BM25 keyword search
   const bm25Order: number[] = [];
-  const ftsQuery = (params.queryText || '')
-    .replace(/[^\w\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter((t) => t.length >= 2)
-    .slice(0, 8)
-    .map((t) => `"${t}"`)
-    .join(' OR ');
+  const ftsQuery = buildFtsQuery(keywordTokens(params.queryText || ''));
 
   if (ftsQuery) {
     try {
@@ -461,11 +464,7 @@ export function searchLibrary(params: {
   const maxPerBook = singleBook ? topK : Math.max(1, params.maxPerBook || 3);
   const queryText = (params.queryText || '').trim();
   const queryLower = queryText.toLowerCase();
-  const tokens = queryLower
-    .replace(/[^\w\s]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length >= 2)
-    .slice(0, 10);
+  const tokens = keywordTokens(queryLower).slice(0, 10);
 
   // Load book metadata lookup
   const bookRows = db.prepare(`SELECT id, title, author FROM books`).all() as {
@@ -499,7 +498,7 @@ export function searchLibrary(params: {
   vecScores.sort((a, b) => b.score - a.score);
 
   const bm25Order: string[] = [];
-  const ftsQuery = tokens.slice(0, 8).map((t) => `"${t}"`).join(' OR ');
+  const ftsQuery = buildFtsQuery(tokens);
   if (ftsQuery) {
     try {
       let ftsSql = `SELECT book_id, chunk_id FROM chunks_fts WHERE chunks_fts MATCH ?`;
