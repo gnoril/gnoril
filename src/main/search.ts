@@ -94,6 +94,16 @@ function matchChapterName(bookId: string, query: string): string | null {
   return bestScore > 0 ? best : null;
 }
 
+function keywordTokens(text: string): string[] {
+  // Keep combining marks with their base letters, including decomposed accents.
+  const tokens = text.match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) ?? [];
+  return tokens.filter((t) => t.length >= 2);
+}
+
+function buildFtsQuery(tokens: string[]): string {
+  return tokens.slice(0, 8).map((t) => `"${t}"`).join(' OR ');
+}
+
 export function hybridSearch(params: {
   bookId: string;
   queryVector: Float32Array;
@@ -136,14 +146,7 @@ export function hybridSearch(params: {
 
   // FTS5 BM25 keyword search
   const bm25Order: number[] = [];
-  const ftsQuery = (params.queryText || '')
-    .replace(/[^\w\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter((t) => t.length >= 2)
-    .slice(0, 8)
-    .map((t) => `"${t}"`)
-    .join(' OR ');
+  const ftsQuery = buildFtsQuery(keywordTokens(params.queryText || ''));
 
   if (ftsQuery) {
     try {
@@ -280,24 +283,52 @@ export function getPassageByProgress(bookId: string, currentCfi: string, progres
   if (total === 0) return { matchedChunkId: 0, totalBookChunks: 0, chunks: [] as RetrievedChunk[] };
 
   let matchedChunkId: number | null = null;
-  const spineMatch = currentCfi?.match(/epubcfi\((\/[^!]+!)/);
-  if (spineMatch) {
+  const trimmedCfi = (currentCfi || '').trim();
+  const spineMatch = trimmedCfi.match(/epubcfi\((\/[^!]+!)/);
+  if (/^\d+$/.test(trimmedCfi)) {
+    const targetPage = Number(trimmedCfi);
+    const rows = db
+      .prepare(`SELECT chunk_id, chapter_name, coordinates_json FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
+      .all(bookId) as { chunk_id: number; chapter_name: string; coordinates_json: string }[];
+    for (const r of rows) {
+      try {
+        const coords = JSON.parse(r.coordinates_json || '{}');
+        const range = coords.page_range;
+        if (Array.isArray(range) && range.length >= 2 && targetPage >= range[0] && targetPage <= range[1]) {
+          matchedChunkId = r.chunk_id;
+          break;
+        }
+      } catch {
+        // ignore
+      }
+      if (r.chapter_name === `Page ${targetPage}`) {
+        matchedChunkId = r.chunk_id;
+        break;
+      }
+    }
+  } else if (spineMatch) {
     const spine = spineMatch[1];
     const rows = db
       .prepare(`SELECT chunk_id, coordinates_json FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
       .all(bookId) as { chunk_id: number; coordinates_json: string }[];
+    const spineChunkIds: number[] = [];
     for (const r of rows) {
       try {
         const coords = JSON.parse(r.coordinates_json || '{}');
         const cfi = coords.epub_cfi_start || '';
         if (cfi.includes(spine)) {
-          if (matchedChunkId === null || cfi <= currentCfi) {
-            matchedChunkId = r.chunk_id;
-          }
+          spineChunkIds.push(r.chunk_id);
         }
       } catch {
         // ignore
       }
+    }
+    if (spineChunkIds.length > 0) {
+      const firstId = spineChunkIds[0];
+      const lastId = spineChunkIds[spineChunkIds.length - 1];
+      const bookPct = Math.max(0, Math.min(100, progressPercent || 0));
+      const estimatedChunkId = Math.round((bookPct / 100) * (total - 1));
+      matchedChunkId = Math.min(lastId, Math.max(firstId, estimatedChunkId));
     }
   }
 
@@ -461,11 +492,7 @@ export function searchLibrary(params: {
   const maxPerBook = singleBook ? topK : Math.max(1, params.maxPerBook || 3);
   const queryText = (params.queryText || '').trim();
   const queryLower = queryText.toLowerCase();
-  const tokens = queryLower
-    .replace(/[^\w\s]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length >= 2)
-    .slice(0, 10);
+  const tokens = keywordTokens(queryLower).slice(0, 10);
 
   // Load book metadata lookup
   const bookRows = db.prepare(`SELECT id, title, author FROM books`).all() as {
@@ -499,7 +526,7 @@ export function searchLibrary(params: {
   vecScores.sort((a, b) => b.score - a.score);
 
   const bm25Order: string[] = [];
-  const ftsQuery = tokens.slice(0, 8).map((t) => `"${t}"`).join(' OR ');
+  const ftsQuery = buildFtsQuery(tokens);
   if (ftsQuery) {
     try {
       let ftsSql = `SELECT book_id, chunk_id FROM chunks_fts WHERE chunks_fts MATCH ?`;

@@ -125,7 +125,7 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
   const fileToTocEntries = new Map<string, RawTocEntry[]>();
   const toc: ParsedTOCEntry[] = [];
 
-  const addTocEntry = (baseDir: string, rawHref: string, title: string, level: number) => {
+  const addTocEntry = (baseDir: string, rawHref: string, title: string, level: number, parentTitle?: string) => {
     const [hrefPart, fragPart] = rawHref.split('#');
     if (!hrefPart || !title) return;
     let decoded = hrefPart;
@@ -139,13 +139,14 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
     const cleanFile = path.posix.normalize(relToOpf);
     const fragment = fragPart ? fragPart.trim() : null;
 
+    const qualifiedTitle = parentTitle && level > 1 ? `${parentTitle} — ${title}` : title;
     const existing = fileToTocEntries.get(cleanFile) || [];
     // Deduplicate identical file + fragment + title
-    if (!existing.some((e) => e.fragment === fragment && e.title === title)) {
-      const entry: RawTocEntry = { title, level, filePath: cleanFile, fragment };
+    if (!existing.some((e) => e.fragment === fragment && e.title === qualifiedTitle)) {
+      const entry: RawTocEntry = { title: qualifiedTitle, level, filePath: cleanFile, fragment };
       existing.push(entry);
       fileToTocEntries.set(cleanFile, existing);
-      toc.push({ title, level, index: toc.length });
+      toc.push({ title: qualifiedTitle, level, index: toc.length });
     }
   };
 
@@ -161,11 +162,14 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
       const $nav = cheerio.load(navHtml);
       const tocNav = $nav('nav[epub\\:type="toc"], nav[role="doc-toc"]').first();
       const rootNav = tocNav.length > 0 ? tocNav : $nav('nav').first();
+      const parentByLevel = new Map<number, string>();
       rootNav.find('a').each((_, el) => {
         const href = $nav(el).attr('href') || '';
         const title = $nav(el).text().replace(/\s+/g, ' ').trim();
         const level = Math.max(1, $nav(el).parents('ol, ul').length);
-        addTocEntry(navDir, href, title, level);
+        const parentTitle = level > 1 ? parentByLevel.get(level - 1) : undefined;
+        parentByLevel.set(level, title);
+        addTocEntry(navDir, href, title, level, parentTitle);
       });
     }
   } else if (ncxHref) {
@@ -178,7 +182,9 @@ async function parseEpub(filePath: string): Promise<{ sections: ParsedSection[];
         const title = $ncx(el).children('navLabel').text().replace(/\s+/g, ' ').trim();
         const src = $ncx(el).children('content').attr('src') || '';
         const level = Math.max(1, $ncx(el).parents('navPoint').length + 1);
-        addTocEntry(ncxDir, src, title, level);
+        const parentEl = $ncx(el).parent('navPoint');
+        const parentTitle = parentEl.length > 0 ? parentEl.children('navLabel').text().replace(/\s+/g, ' ').trim() : undefined;
+        addTocEntry(ncxDir, src, title, level, parentTitle);
       });
     }
   }
