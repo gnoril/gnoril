@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/4db28d2a-d34c-4e0e-8e4c-b4dade6fadf2">
-    <source media="(prefers-color-scheme: light)" srcset="https://github.com/user-attachments/assets/de84d880-cfc1-4411-a4d5-e5b064889c59">
-    <img alt="image" src="https://github.com/user-attachments/assets/de84d880-cfc1-4411-a4d5-e5b064889c59" width="1200">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/dark.jpg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/light.jpg">
+    <img alt="gnoril" src="./assets/light.jpg" width="1200">
   </picture>
 </p>
 
