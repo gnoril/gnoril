@@ -14,6 +14,7 @@ import {
 } from './search';
 
 const MAX_TOOL_TURNS = 12;
+const MAX_CONTEXT_CHUNKS = 20;
 
 const SYSTEM_PROMPT = `You are a smart reading assistant helping a user understand and explore a book they are reading.
 
@@ -32,7 +33,8 @@ STRATEGY:
    - Call get_current_reading_passage(window=3).
 4. For cross-book questions (e.g. "where else in my library...", "compare with my other books"):
    - Call search_library(query) to search across all indexed books, highlights, and notes.
-5. Once you have gathered enough passages, STOP calling tools and answer concisely.`;
+5. If a topic or entity does not appear after 2–3 searches, STOP calling tools and clearly state that it is not covered in the book.
+6. Once you have gathered enough passages, STOP calling tools and answer concisely.`;
 
 const BOOK_ID_PROP = {
   type: ['string', 'null'],
@@ -299,7 +301,7 @@ export async function streamChatAgent(params: {
         (b) => (b.title || '').toLowerCase() === lower || (b.title || '').toLowerCase().includes(lower)
       );
       if (byTitle) return byTitle.id;
-      return raw;
+      return isGlobalLibrary ? raw : params.bookId;
     }
     return isGlobalLibrary ? null : params.bookId;
   };
@@ -679,7 +681,12 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
   }
 
   // Build final grounded prompt with numbered citations [1], [2], ...
-  const docs = Array.from(retrievedMap.values());
+  // Cap to top MAX_CONTEXT_CHUNKS by score to avoid context bloat and citation index drift.
+  const allDocs = Array.from(retrievedMap.values());
+  const docs =
+    allDocs.length > MAX_CONTEXT_CHUNKS
+      ? allDocs.sort((a, b) => b.score - a.score).slice(0, MAX_CONTEXT_CHUNKS)
+      : allDocs;
   const references = docs.map((d) => ({
     id: d.id,
     score: d.score,
