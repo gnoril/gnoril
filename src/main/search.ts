@@ -283,24 +283,52 @@ export function getPassageByProgress(bookId: string, currentCfi: string, progres
   if (total === 0) return { matchedChunkId: 0, totalBookChunks: 0, chunks: [] as RetrievedChunk[] };
 
   let matchedChunkId: number | null = null;
-  const spineMatch = currentCfi?.match(/epubcfi\((\/[^!]+!)/);
-  if (spineMatch) {
+  const trimmedCfi = (currentCfi || '').trim();
+  const spineMatch = trimmedCfi.match(/epubcfi\((\/[^!]+!)/);
+  if (/^\d+$/.test(trimmedCfi)) {
+    const targetPage = Number(trimmedCfi);
+    const rows = db
+      .prepare(`SELECT chunk_id, chapter_name, coordinates_json FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
+      .all(bookId) as { chunk_id: number; chapter_name: string; coordinates_json: string }[];
+    for (const r of rows) {
+      try {
+        const coords = JSON.parse(r.coordinates_json || '{}');
+        const range = coords.page_range;
+        if (Array.isArray(range) && range.length >= 2 && targetPage >= range[0] && targetPage <= range[1]) {
+          matchedChunkId = r.chunk_id;
+          break;
+        }
+      } catch {
+        // ignore
+      }
+      if (r.chapter_name === `Page ${targetPage}`) {
+        matchedChunkId = r.chunk_id;
+        break;
+      }
+    }
+  } else if (spineMatch) {
     const spine = spineMatch[1];
     const rows = db
       .prepare(`SELECT chunk_id, coordinates_json FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
       .all(bookId) as { chunk_id: number; coordinates_json: string }[];
+    const spineChunkIds: number[] = [];
     for (const r of rows) {
       try {
         const coords = JSON.parse(r.coordinates_json || '{}');
         const cfi = coords.epub_cfi_start || '';
         if (cfi.includes(spine)) {
-          if (matchedChunkId === null || cfi <= currentCfi) {
-            matchedChunkId = r.chunk_id;
-          }
+          spineChunkIds.push(r.chunk_id);
         }
       } catch {
         // ignore
       }
+    }
+    if (spineChunkIds.length > 0) {
+      const firstId = spineChunkIds[0];
+      const lastId = spineChunkIds[spineChunkIds.length - 1];
+      const bookPct = Math.max(0, Math.min(100, progressPercent || 0));
+      const estimatedChunkId = Math.round((bookPct / 100) * (total - 1));
+      matchedChunkId = Math.min(lastId, Math.max(firstId, estimatedChunkId));
     }
   }
 
