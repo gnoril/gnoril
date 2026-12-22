@@ -6,6 +6,7 @@ import { getDb, getUploadsDir } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
 import { searchLibrary } from './search';
+import { embedQuery } from './embeddings';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
 
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
@@ -554,8 +555,10 @@ export async function startLocalServer(): Promise<number> {
         if (!query) {
           return sendJson(req, res, 400, { error: 'Missing query' });
         }
+        const queryVector = await embedQuery(query);
         const results = searchLibrary({
           queryText: query,
+          queryVector,
           bookIds: Array.isArray(body.bookIds) ? body.bookIds : undefined,
           topK: typeof body.limit === 'number' ? body.limit : 8,
         });
