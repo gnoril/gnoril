@@ -2,6 +2,22 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.1] - 2026-12-22
+
+### Added
+- **Spoiler-Free Mode Toggle**: added a **No Spoilers** toggle button in the chat sidebar top bar that passes `spoiler_free` to `/chat/stream` and enforces a sticky server-side `maxChunkId` ceiling across all retrieval tools (`search_book_content`, `search_exact_text`, `get_chapter_chunks`, `get_chunks_by_range`) plus an explicit anti-spoiler prompt rule (#67, #79).
+
+### Fixed
+- **Unicode FTS5 Keyword Search**: preserved accented/decomposed Latin, CJK, Cyrillic, and Arabic keywords in both `hybridSearch` and `searchLibrary` FTS5 queries with safe quoting, plus a regression test suite in `scripts/test-search.mjs` (#34, #66) — thanks to [@jsdhwfmax](https://github.com/jsdhwfmax)!
+- **Reading Position Resolution (`getPassageByProgress`)**: matched numeric PDF `current_cfi` page numbers against `page_range` / `Page N` instead of falling back to `progress_percent`, and clamped EPUB spine interpolation instead of snapping to the last chunk of the chapter (#69, #76).
+- **Duplicate Chapter Names Across Parts**: qualified nested EPUB TOC chapter titles with their parent part during ingestion and instructed the agent to prefer `get_chunks_by_range` when chapter labels repeat (#68, #77).
+- **Agent Context & Guardrails**: capped final prompt context to `MAX_CONTEXT_CHUNKS = 20` to prevent citation index drift, instructed the agent to stop after 2–3 empty searches, and guarded unknown single-book `book_id` strings (#70, #78).
+- **Library Search Endpoint Hybrid Vector Search**: wired `embedQuery(query)` into `POST /search/library` so it runs full hybrid (vector + FTS5 BM25 + RRF) search instead of keyword-only (#71, #75).
+
+### Contributors
+- [@jsdhwfmax](https://github.com/jsdhwfmax) — Unicode FTS5 search & regression tests (#66)
+- [@thlurte](https://github.com/thlurte) — Spoiler-free mode, reading position, chapter disambiguation, agent guardrails, and hybrid search API (#75, #76, #77, #78, #79)
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
