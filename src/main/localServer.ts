@@ -580,6 +580,7 @@ export async function startLocalServer(): Promise<number> {
             sessionId: body.session_id || '',
             bookId: body.book_id || '',
             userQuery: body.query || body.user_query || body.message || '',
+            spoilerFree: Boolean(body.spoiler_free),
             userMessageId: body.user_message_id,
             userMessageText: body.user_message_text,
             userRefsJson: body.user_refs_json,

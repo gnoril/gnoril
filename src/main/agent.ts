@@ -248,6 +248,7 @@ export async function streamChatAgent(params: {
   sessionId: string;
   bookId: string;
   userQuery: string;
+  spoilerFree?: boolean;
   /** Client-generated ids so the renderer and DB agree on message identity (prevents duplicates on refetch). */
   userMessageId?: string;
   userMessageText?: string;
@@ -351,6 +352,7 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
   const toolNotes: string[] = [];
   const bookTitleById = new Map(libraryBooks.map((b) => [b.id, b.title]));
 
+  let spoilerFreeActive = Boolean(params.spoilerFree);
   const resolveMaxChunkId = (targetBookId: string): number => {
     const targetProgress =
       targetBookId === params.bookId
@@ -395,6 +397,7 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
       }
 
       let result = 'Tool not found';
+      if (args.spoiler_free) spoilerFreeActive = true;
       console.log(`[Agent] Turn ${turn + 1} tool:`, tc.function.name, JSON.stringify(args));
       try {
         switch (tc.function.name) {
@@ -434,13 +437,18 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
               Number(args.offset || 0),
               Number(args.limit || 8)
             );
-            if (!res.matchedChapter || res.chunks.length === 0) {
-              result = `No chunks matched chapter "${args.chapter_name}". Call get_book_toc(book_id="${targetBookId}") to see exact titles.`;
+            const maxCid = spoilerFreeActive ? resolveMaxChunkId(targetBookId) : 0;
+            const visibleChunks = maxCid > 0 ? res.chunks.filter((c) => c.chunk_id <= maxCid) : res.chunks;
+            if (!res.matchedChapter || visibleChunks.length === 0) {
+              result =
+                maxCid > 0 && res.matchedChapter
+                  ? `Chapter "${res.matchedChapter}" is beyond the user's current reading position (spoiler-free limit: chunk ${maxCid}).`
+                  : `No chunks matched chapter "${args.chapter_name}". Call get_book_toc(book_id="${targetBookId}") to see exact titles.`;
             } else {
-              addChunks(res.chunks);
+              addChunks(visibleChunks);
               result =
                 `Chapter "${res.matchedChapter}" (chunks ${res.startChunkId}–${res.endChunkId}, total ${res.totalChunks}):\n\n` +
-                res.chunks.map(formatChunk).join('\n\n');
+                visibleChunks.map(formatChunk).join('\n\n');
             }
             break;
           }
@@ -451,7 +459,13 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
               break;
             }
             const start = Number(args.start_chunk_id || 0);
-            const end = Number(args.end_chunk_id ?? start);
+            const rawEnd = Number(args.end_chunk_id ?? start);
+            const maxCid = spoilerFreeActive ? resolveMaxChunkId(targetBookId) : 0;
+            const end = maxCid > 0 ? Math.min(rawEnd, maxCid) : rawEnd;
+            if (maxCid > 0 && start > maxCid) {
+              result = `Requested range ${start}–${rawEnd} is beyond the user's current reading position (spoiler-free limit: chunk ${maxCid}).`;
+              break;
+            }
             const res = getChunksByRange(targetBookId, start, end);
             addChunks(res.chunks);
             result =
@@ -491,7 +505,7 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
               queryText: q,
               topK: Number(args.top_k || 5),
               chapterName: args.chapter_name || '',
-              maxChunkId: args.spoiler_free ? resolveMaxChunkId(targetBookId) : 0,
+              maxChunkId: spoilerFreeActive || args.spoiler_free ? resolveMaxChunkId(targetBookId) : 0,
             });
             addChunks(hits);
             result = hits.length > 0 ? hits.map(formatChunk).join('\n\n') : 'No matching passages found.';
@@ -522,7 +536,7 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
               queryText: q,
               topK: Number(args.top_k || 5),
               chapterName: args.chapter_name || '',
-              maxChunkId: args.spoiler_free ? resolveMaxChunkId(targetBookId) : 0,
+              maxChunkId: spoilerFreeActive || args.spoiler_free ? resolveMaxChunkId(targetBookId) : 0,
             });
             addChunks(hits);
             result = hits.length > 0 ? hits.map(formatChunk).join('\n\n') : `No exact matches for "${q}".`;
@@ -718,6 +732,10 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
   }
   const contextBlock = contextParts.length > 0 ? `\n\n${contextParts.join('\n\n')}` : '';
 
+  const spoilerRule = spoilerFreeActive
+    ? `\n- SPOILER-FREE MODE IS ON: Only discuss events, characters, and details that appear in the provided [BOOK PASSAGES] up to the user's current reading position. Do NOT reveal or hint at anything that happens later in the book.`
+    : '';
+
   const finalSystemPrompt = isGlobalLibrary
     ? `You are Gnoril, an insightful, thorough reading research companion for the user's local library.
 Books in library:
@@ -727,11 +745,11 @@ RULES:
 - Ground every factual claim strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS]. NEVER invent roles, relationships, or plot details not supported by the retrieved text.
 - When the user asks about a chapter, event, or character, give a thorough, well-structured, detailed account covering all key beats supported by the passages.
 - Cite passages inline using [1], [2], etc. matching the exact passage numbers (only cite passages that directly support the sentence).
-- For casual greetings (like "hi" or "hello"), reply briefly and naturally.`
+- For casual greetings (like "hi" or "hello"), reply briefly and naturally.${spoilerRule}`
     : `You are Gnoril, a calm, insightful reading companion. ${
         book ? `Book: "${book.title}" by ${book.author}. Reading progress: ${progress?.progress_percent || 0}%.` : ''
       }
-Answer the user's question thoroughly and grounded strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS]. Never invent details not supported by the text. Cite sources inline using [1], [2], etc. matching the passage numbers.`;
+Answer the user's question thoroughly and grounded strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS]. Never invent details not supported by the text. Cite sources inline using [1], [2], etc. matching the passage numbers.${spoilerRule}`;
 
   const finalMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {

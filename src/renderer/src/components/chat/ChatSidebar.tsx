@@ -8,7 +8,7 @@ import { generateUUID } from '@/lib/utils';
 import { fetchWithAuth } from '@/services/api';
 import { ChatView } from './ChatView';
 import { HighlightsView } from './HighlightsView';
-import { MessageSquare, Highlighter } from 'lucide-react';
+import { MessageSquare, Highlighter, Shield } from 'lucide-react';
 
 interface ChatSidebarProps {
     isOpen: boolean;
@@ -95,6 +95,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
     const effectiveViewMode = urlViewMode || (storeViewMode === 'highlights' ? 'highlights' : 'chat');
 
     const [currentSessionIdLocal, setCurrentSessionIdLocal] = useState<string | null>(null);
+    const [spoilerFree, setSpoilerFree] = useState<boolean>(false);
     const effectiveSessionId = urlSessionId || currentSessionIdLocal;
 
     // Data Selection - Subscribe directly to session messages for reactivity
@@ -264,7 +265,8 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                     user_message_id: userMsg.id,
                     user_message_text: text,
                     user_refs_json: JSON.stringify(refs || {}),
-                    assistant_message_id: assistantMsgId
+                    assistant_message_id: assistantMsgId,
+                    spoiler_free: spoilerFree
                 })
             });
 
@@ -404,6 +406,23 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                 >
                     <Highlighter size={14} />
                     Highlights
+                </button>
+                <button
+                    onClick={() => setSpoilerFree((prev) => !prev)}
+                    aria-pressed={spoilerFree}
+                    title={
+                        spoilerFree
+                            ? 'Spoiler-Free ON: restricting chat answers to your current reading position'
+                            : 'Spoiler-Free OFF: click to restrict chat answers to your current reading position'
+                    }
+                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-xs font-medium transition-colors shrink-0 ${
+                        spoilerFree
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+                    }`}
+                >
+                    <Shield size={14} />
+                    <span className="hidden sm:inline">No Spoilers</span>
                 </button>
             </div>
 
