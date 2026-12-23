@@ -258,12 +258,21 @@ export const useBookStore = create<BookStore>((set, get) => ({
 
                             return [...mergedSessions, ...localOnlySessions];
                         })(),
-                        readingProgress: progressRes ? {
-                            currentCfi: progressRes.current_cfi,
-                            lastRead: progressRes.last_read_at ? new Date(progressRes.last_read_at).getTime() : Date.now(),
-                            scale: progressRes.scale,
-                            progressPercent: progressRes.progress_percent
-                        } : state.books[bookId].readingProgress,
+                        readingProgress: (() => {
+                            const existing = state.books[bookId]?.readingProgress;
+                            // Never clobber an active in-memory/unsaved local reading position with
+                            // a potentially stale backend fetch (e.g. when ChatSidebar mounts during
+                            // the 2s progress save debounce).
+                            if (saveTimeouts[bookId] || existing?.currentCfi) {
+                                return existing;
+                            }
+                            return progressRes ? {
+                                currentCfi: progressRes.current_cfi,
+                                lastRead: progressRes.last_read_at ? new Date(progressRes.last_read_at).getTime() : Date.now(),
+                                scale: progressRes.scale,
+                                progressPercent: progressRes.progress_percent
+                            } : existing;
+                        })(),
                     }
                 }
             }));
@@ -950,6 +959,13 @@ export const useBookStore = create<BookStore>((set, get) => ({
     // ============ Reading Progress ============
     updateReadingProgress: (bookId, cfi, scale, progressPercent) => {
         const now = Date.now();
+        const existingBook = get().books[bookId];
+        const resolvedProgress =
+            progressPercent !== undefined
+                ? progressPercent
+                : existingBook?.readingProgress?.progressPercent;
+        const resolvedScale = scale || existingBook?.readingProgress?.scale;
+
         set((state) => {
             const bookData = state.books[bookId] || createDefaultBookData();
             return {
@@ -960,8 +976,8 @@ export const useBookStore = create<BookStore>((set, get) => ({
                         readingProgress: {
                             currentCfi: cfi,
                             lastRead: now,
-                            scale: scale || bookData.readingProgress.scale,
-                            progressPercent: progressPercent
+                            scale: resolvedScale,
+                            progressPercent: resolvedProgress
                         }
                     }
                 }
@@ -973,8 +989,8 @@ export const useBookStore = create<BookStore>((set, get) => ({
         saveTimeouts[bookId] = setTimeout(() => {
             updateReadingProgressApi(bookId, {
                 current_cfi: cfi,
-                progress_percent: progressPercent || 0,
-                scale: scale || 1
+                progress_percent: resolvedProgress ?? 0,
+                scale: resolvedScale || 1
             });
         }, 2000);
     },
