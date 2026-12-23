@@ -1,0 +1,42 @@
+backend:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/main/**'
+          - 'src/preload/**'
+
+ui:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/renderer/**'
+
+rag:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/main/agent.ts'
+          - 'src/main/search.ts'
+          - 'src/main/ingestion.ts'
+          - 'src/main/embeddings.ts'
+
+mcp:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/main/mcpServer.ts'
+          - 'docs/mcp.md'
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'docs/**'
+          - 'README.md'
+          - 'CHANGELOG.md'
+          - 'CONTRIBUTING.md'
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'scripts/test-*.mjs'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
