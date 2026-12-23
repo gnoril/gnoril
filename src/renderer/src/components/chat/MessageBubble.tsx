@@ -7,7 +7,7 @@ import { ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
 // Minimal collapsible sources display
 const SourcesSection: React.FC<{
     references: { id: string; text: string; score: number; location?: string }[];
-    onNavigate?: (location: string) => void;
+    onNavigate?: (location: string, snippet?: string) => void;
 }> = ({ references, onNavigate }) => {
     const [expanded, setExpanded] = useState(false);
 
@@ -32,7 +32,7 @@ const SourcesSection: React.FC<{
                             <button
                                 type="button"
                                 disabled={!ref.location || !onNavigate}
-                                onClick={() => ref.location && onNavigate?.(ref.location)}
+                                onClick={() => ref.location && onNavigate?.(ref.location, ref.text)}
                                 className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] bg-white/5 text-foreground/60 border border-white/5 hover:bg-white/10 hover:text-foreground/80 transition-colors ${ref.location && onNavigate ? 'cursor-pointer' : 'cursor-default'}`}
                             >
                                 [{idx + 1}]
@@ -57,7 +57,7 @@ interface MessageBubbleProps {
     message: Message;
     onTagClick: (tag: string, refs?: Record<string, string>) => void;
     getTooltip: (tag: string, refs?: Record<string, string>) => React.ReactNode;
-    onNavigate?: (location: string) => void;
+    onNavigate?: (location: string, snippet?: string) => void;
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({

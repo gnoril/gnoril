@@ -629,8 +629,66 @@ export default function EpubReader({
         setSelection(null);
     };
 
-    const handleNavigate = (location: string) => {
-        console.log('handleNavigate called with:', location);
+    const highlightSnippetInRendition = (snippet?: string) => {
+        const clean = (snippet || '').replace(/\.{3}$/, '').replace(/\s+/g, ' ').trim();
+        if (!clean || !rendition) return;
+
+        const words = clean.split(' ').filter(Boolean);
+        const needles: string[] = [];
+        if (words.length >= 6) {
+            needles.push(words.slice(0, 8).join(' ').toLowerCase());
+            const mid = Math.floor(words.length / 2);
+            needles.push(words.slice(mid, mid + 8).join(' ').toLowerCase());
+            needles.push(words.slice(0, 5).join(' ').toLowerCase());
+        } else {
+            needles.push(clean.toLowerCase());
+        }
+
+        const contentsList = ((rendition as any).getContents?.() as Array<{ document?: Document }>) || [];
+        for (const content of contentsList) {
+            const doc = content?.document;
+            if (!doc) continue;
+
+            doc.querySelectorAll('[data-gnoril-cite-hl="true"]').forEach((el) => {
+                (el as HTMLElement).style.backgroundColor = '';
+                (el as HTMLElement).style.borderRadius = '';
+                el.removeAttribute('data-gnoril-cite-hl');
+            });
+
+            const candidates = Array.from(doc.querySelectorAll('p, div, li, blockquote, h1, h2, h3, h4, span'));
+            let bestEl: HTMLElement | null = null;
+            for (const needle of needles) {
+                if (needle.length < 6) continue;
+                for (const el of candidates) {
+                    if (el.tagName === 'DIV' && el.querySelector('p, div')) continue;
+                    const normalized = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                    if (normalized.includes(needle)) {
+                        bestEl = el as HTMLElement;
+                        break;
+                    }
+                }
+                if (bestEl) break;
+            }
+
+            if (bestEl) {
+                bestEl.setAttribute('data-gnoril-cite-hl', 'true');
+                bestEl.style.backgroundColor = 'rgba(255, 220, 120, 0.35)';
+                bestEl.style.borderRadius = '6px';
+                bestEl.style.transition = 'background-color 0.3s ease';
+                bestEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setTimeout(() => {
+                    if (bestEl?.getAttribute('data-gnoril-cite-hl') === 'true') {
+                        bestEl.style.backgroundColor = '';
+                        bestEl.removeAttribute('data-gnoril-cite-hl');
+                    }
+                }, 3000);
+                return;
+            }
+        }
+    };
+
+    const handleNavigate = (location: string, snippet?: string) => {
+        console.log('handleNavigate called with:', location, Boolean(snippet));
 
         if (!rendition) {
             console.error('No rendition available for navigation!');
@@ -699,7 +757,13 @@ export default function EpubReader({
 
         // For chapter hrefs or simple CFIs
         console.log('Direct display for:', location);
-        rendition.display(location);
+        rendition.display(location).then(() => {
+            if (snippet) {
+                setTimeout(() => highlightSnippetInRendition(snippet), 120);
+            }
+        }).catch((e: Error) => {
+            console.warn('Direct display failed:', e?.message || e);
+        });
     };
 
     const loadAnnotations = (key: string, bookIdForStore?: string): Annotation[] => {
