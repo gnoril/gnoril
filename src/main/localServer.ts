@@ -392,8 +392,16 @@ export async function startLocalServer(): Promise<number> {
         if (!sub && req.method === 'GET') {
           const book = db.prepare(`SELECT * FROM books WHERE id = ?`).get(bookId) as any;
           if (!book) return sendJson(req, res, 404, { error: 'Book not found' });
-          db.prepare(`UPDATE books SET last_opened_at = datetime('now') WHERE id = ?`).run(bookId);
           return sendJson(req, res, 200, { ...book, cover_image_url: toPublicUrl(book.cover_image_url) });
+        }
+
+        if (sub === 'open' && req.method === 'POST') {
+          const result = db
+            .prepare(`UPDATE books SET last_opened_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?`)
+            .run(bookId);
+          if (result.changes === 0) return sendJson(req, res, 404, { error: 'Book not found' });
+          const book = db.prepare(`SELECT last_opened_at FROM books WHERE id = ?`).get(bookId) as any;
+          return sendJson(req, res, 200, { book_id: bookId, last_opened_at: book.last_opened_at });
         }
 
         if (!sub && req.method === 'DELETE') {

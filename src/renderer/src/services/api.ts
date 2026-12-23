@@ -122,6 +122,15 @@ export async function fetchBook(bookId: string) {
     return response.json();
 }
 
+export async function markBookOpened(bookId: string): Promise<void> {
+    const response = await fetchWithAuth(`/books/${encodeURIComponent(bookId)}/open`, {
+        method: 'POST',
+    });
+    if (!response.ok) {
+        throw new Error('Failed to mark book as opened');
+    }
+}
+
 export async function updateReadingProgress(bookId: string, progress: {
     current_cfi: string;
     progress_percent: number;
