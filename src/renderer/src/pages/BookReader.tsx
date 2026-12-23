@@ -25,7 +25,13 @@ export function BookReader() {
     const activeSecondsRef = useRef(0);
     const sessionStartRef = useRef<string>(new Date().toISOString());
     const lastInteractionRef = useRef<number>(Date.now());
-    const isFocusedRef = useRef<boolean>(typeof document !== 'undefined' ? document.hasFocus() : true);
+    const latestProgressRef = useRef<number | null>(null);
+    const sessionStartProgressRef = useRef<number | null>(null);
+    const statsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const markActivity = useCallback(() => {
+        lastInteractionRef.current = Date.now();
+    }, []);
 
     // Fetch book reading pace / time-left estimate
     const refreshStats = useCallback(async (id: string) => {
@@ -33,6 +39,12 @@ export function BookReader() {
             const stats = await fetchBookStats(id);
             setEstimatedMinutesLeft(stats.estimated_minutes_left);
             setIsPersonalizedPace(stats.is_personalized);
+            if (latestProgressRef.current === null && typeof stats.progress_percent === 'number') {
+                latestProgressRef.current = stats.progress_percent;
+            }
+            if (sessionStartProgressRef.current === null && typeof stats.progress_percent === 'number') {
+                sessionStartProgressRef.current = stats.progress_percent;
+            }
         } catch {
             // non-fatal
         }
@@ -45,7 +57,8 @@ export function BookReader() {
         activeSecondsRef.current = 0;
         sessionStartRef.current = new Date().toISOString();
         lastInteractionRef.current = Date.now();
-        isFocusedRef.current = document.hasFocus();
+        latestProgressRef.current = null;
+        sessionStartProgressRef.current = null;
         refreshStats(bookId);
 
         const IDLE_MS = 150_000; // 2.5 minutes
@@ -62,8 +75,11 @@ export function BookReader() {
             if (elapsed < 5) return;
             activeSecondsRef.current = 0;
             const startedAt = sessionStartRef.current;
+            const startProgress = sessionStartProgressRef.current;
+            const endProgress = latestProgressRef.current;
             const now = new Date();
             sessionStartRef.current = now.toISOString();
+            sessionStartProgressRef.current = endProgress;
             try {
                 await recordReadingSession({
                     book_id: bookId,
@@ -71,6 +87,8 @@ export function BookReader() {
                     ended_at: now.toISOString(),
                     duration_seconds: elapsed,
                     day: fmtLocalDay(now),
+                    start_progress: startProgress,
+                    end_progress: endProgress,
                 });
                 refreshStats(bookId);
             } catch {
@@ -82,27 +100,26 @@ export function BookReader() {
             lastInteractionRef.current = Date.now();
         };
         const onFocus = () => {
-            isFocusedRef.current = true;
             lastInteractionRef.current = Date.now();
         };
-        const onBlur = () => {
-            isFocusedRef.current = false;
-        };
         const onVisibility = () => {
-            isFocusedRef.current = !document.hidden && document.hasFocus();
-            if (isFocusedRef.current) lastInteractionRef.current = Date.now();
+            if (!document.hidden && document.hasFocus()) {
+                lastInteractionRef.current = Date.now();
+            }
         };
 
         window.addEventListener('focus', onFocus);
-        window.addEventListener('blur', onBlur);
         window.addEventListener('pointerdown', onInteract, { passive: true });
         window.addEventListener('keydown', onInteract, { passive: true });
         window.addEventListener('wheel', onInteract, { passive: true });
         document.addEventListener('visibilitychange', onVisibility);
 
         const tick = setInterval(() => {
+            // document.hasFocus() remains true when focus is inside the EPUB iframe,
+            // and becomes false when focus leaves the Electron window.
+            const focused = !document.hidden && document.hasFocus();
             const idle = Date.now() - lastInteractionRef.current > IDLE_MS;
-            if (isFocusedRef.current && !document.hidden && !idle) {
+            if (focused && !idle) {
                 activeSecondsRef.current += 1;
             }
         }, 1000);
@@ -112,8 +129,11 @@ export function BookReader() {
         return () => {
             clearInterval(tick);
             clearInterval(flusher);
+            if (statsRefreshTimerRef.current) {
+                clearTimeout(statsRefreshTimerRef.current);
+                statsRefreshTimerRef.current = null;
+            }
             window.removeEventListener('focus', onFocus);
-            window.removeEventListener('blur', onBlur);
             window.removeEventListener('pointerdown', onInteract);
             window.removeEventListener('keydown', onInteract);
             window.removeEventListener('wheel', onInteract);
@@ -245,8 +265,17 @@ export function BookReader() {
 
     // Handle progress updates
     const handleProgressChange = (progress: number) => {
+        markActivity();
+        latestProgressRef.current = progress;
+        if (sessionStartProgressRef.current === null) {
+            sessionStartProgressRef.current = progress;
+        }
         if (bookId) {
             updateLastOpened(bookId, progress);
+            if (statsRefreshTimerRef.current) clearTimeout(statsRefreshTimerRef.current);
+            statsRefreshTimerRef.current = setTimeout(() => {
+                refreshStats(bookId);
+            }, 2300);
         }
     };
 
@@ -309,6 +338,7 @@ export function BookReader() {
                     onCloseSidebar={handleCloseSidebar}
                     onChatSessionChange={handleChatSessionChange}
                     onProgressChange={handleProgressChange}
+                    onUserActivity={markActivity}
                 />
             )}
         </div>

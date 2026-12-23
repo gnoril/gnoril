@@ -197,7 +197,9 @@ export function getDb(): Database.Database {
       started_at TEXT NOT NULL,
       ended_at TEXT NOT NULL,
       duration_seconds INTEGER NOT NULL DEFAULT 0,
-      day TEXT NOT NULL
+      day TEXT NOT NULL,
+      start_progress REAL,
+      end_progress REAL
     );
     CREATE INDEX IF NOT EXISTS idx_reading_sessions_day ON reading_sessions(day);
     CREATE INDEX IF NOT EXISTS idx_reading_sessions_book ON reading_sessions(book_id);
@@ -205,6 +207,16 @@ export function getDb(): Database.Database {
     INSERT OR IGNORE INTO user_settings (user_id, theme, sidebar_collapsed, reader_config_json, version)
     VALUES ('local-user', 'light', 0, '{}', 1);
   `);
+
+  // Safe migration for existing databases created before delta progress tracking
+  const sessionCols = db.prepare(`PRAGMA table_info(reading_sessions)`).all() as { name: string }[];
+  const sessionColNames = new Set(sessionCols.map((c) => c.name));
+  if (!sessionColNames.has('start_progress')) {
+    db.exec(`ALTER TABLE reading_sessions ADD COLUMN start_progress REAL`);
+  }
+  if (!sessionColNames.has('end_progress')) {
+    db.exec(`ALTER TABLE reading_sessions ADD COLUMN end_progress REAL`);
+  }
 
   dbInstance = db;
   return db;

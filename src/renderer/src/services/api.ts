@@ -449,6 +449,8 @@ export async function recordReadingSession(data: {
     ended_at: string;
     duration_seconds: number;
     day: string;
+    start_progress?: number | null;
+    end_progress?: number | null;
 }): Promise<void> {
     const response = await fetchWithAuth('/reading-sessions', {
         method: 'POST',
