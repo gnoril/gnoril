@@ -455,7 +455,7 @@ export function Library() {
                 className={`${isSidebarCollapsed ? 'w-14' : 'w-[clamp(140px,14vw,220px)]'} border-r border-border bg-background flex flex-col shrink-0 transition-all duration-300 ease-in-out relative`}
             >
                 {/* Logo Area */}
-                <div className={`h-14 flex items-center justify-center border-b border-border ${isSidebarCollapsed ? 'px-0' : 'px-4 gap-2.5'}`}>
+                <div className={`h-14 flex items-center justify-center ${isSidebarCollapsed ? 'px-0' : 'px-4 gap-2.5'}`}>
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"
@@ -513,7 +513,7 @@ export function Library() {
                 </nav>
 
                 {/* Bottom Actions */}
-                <div className="p-2 border-t border-border space-y-1">
+                <div className="p-2 space-y-1">
                     <button
                         onClick={triggerFilePicker}
                         className={`w-full flex items-center gap-2 px-2 py-1.5 bg-primary/10 text-primary hover:bg-primary/20 rounded-md transition-colors text-xs font-medium ${isSidebarCollapsed ? 'justify-center px-0' : ''}`}
