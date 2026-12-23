@@ -16,6 +16,11 @@ import { BookInfo, type BookMetadata } from './BookInfo';
 import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
 import { useBookStore } from '@/stores';
 import { fetchSettings, updateSettings } from '@/services/api';
+import {
+    DEFAULT_READING_FONT,
+    injectReadingFont,
+    normalizeReadingFont,
+} from '@/lib/readingFonts';
 import './EpubReader.css';
 
 interface EpubReaderProps {
@@ -144,6 +149,7 @@ export default function EpubReader({
         deleteAnnotation: storeDeleteAnnotation,
         getAnnotations: storeGetAnnotations,
         updateReadingProgress,
+        flushReadingProgress,
         getReadingProgress,
         initializeBook,
     } = useBookStore();
@@ -165,7 +171,10 @@ export default function EpubReader({
     const currentCfiRef = useRef<string | null>(null);
     const isResizingLayoutRef = useRef<boolean>(false);
     const resizeAnchorCfiRef = useRef<string | null>(null);
+    const pendingAnchorCfiRef = useRef<string | null>(null);
+    const initialDisplayStartedRef = useRef<boolean>(false);
     const prevLayoutRef = useRef<{ isChatOpen: boolean; sidebarWidth: number } | null>(null);
+    const prevAppliedSettingsRef = useRef<string | null>(null);
 
     // Reset restoration state when switching books (IGNORE data changes to prevent resets)
     useEffect(() => {
@@ -176,7 +185,10 @@ export default function EpubReader({
         currentCfiRef.current = null;
         isResizingLayoutRef.current = false;
         resizeAnchorCfiRef.current = null;
+        pendingAnchorCfiRef.current = null;
+        initialDisplayStartedRef.current = false;
         prevLayoutRef.current = null;
+        prevAppliedSettingsRef.current = null;
     }, [bookId]);
 
     // Reactive restoration effect for late-arriving data (Initial Load)
@@ -186,9 +198,11 @@ export default function EpubReader({
             lastSyncedCfi.current = storedProgress.currentCfi;
             lastProcessedCfi.current = storedProgress.currentCfi;
             currentCfiRef.current = storedProgress.currentCfi;
+            pendingAnchorCfiRef.current = storedProgress.currentCfi;
             if (typeof storedProgress.progressPercent === 'number' && storedProgress.progressPercent > 0) {
                 setProgress(storedProgress.progressPercent);
             }
+            initialDisplayStartedRef.current = true;
             rendition.display(storedProgress.currentCfi);
             setHasRestored(true);
         } else if (rendition && storedProgress && !hasRestored) {
@@ -227,26 +241,38 @@ export default function EpubReader({
 
     const DEFAULT_READER_STYLE: ReaderStyle = {
         fontSize: 100,
-        fontFamily: 'Inter, sans-serif',
+        fontFamily: DEFAULT_READING_FONT,
         margin: 40,
         flow: 'paginated',
         spread: 'none',
         lineHeight: 1.6,
         wordSpacing: 0,
         textAlign: 'left',
+        removeParagraphIndent: true,
+        paragraphSpacing: 0.8,
     };
 
     const [settings, setSettings] = useState<ReaderStyle>(() => {
         try {
             const cached = localStorage.getItem('gnoril-reader-style');
             if (cached) {
-                return { ...DEFAULT_READER_STYLE, ...JSON.parse(cached) };
+                const parsed = JSON.parse(cached);
+                return {
+                    ...DEFAULT_READER_STYLE,
+                    ...parsed,
+                    fontFamily: normalizeReadingFont(parsed?.fontFamily),
+                };
             }
         } catch {
             // ignore corrupt localStorage
         }
         return DEFAULT_READER_STYLE;
     });
+
+    const settingsRef = useRef<ReaderStyle>(settings);
+    useEffect(() => {
+        settingsRef.current = settings;
+    }, [settings]);
 
     // Hydrate reader formatting from backend user_settings.reader_config_json
     useEffect(() => {
@@ -256,7 +282,15 @@ export default function EpubReader({
                 const parsed = JSON.parse(userSettings.reader_config_json);
                 if (parsed?.readerStyle && typeof parsed.readerStyle === 'object') {
                     setSettings((prev) => {
-                        const merged = { ...prev, ...parsed.readerStyle };
+                        const merged = {
+                            ...prev,
+                            ...parsed.readerStyle,
+                            fontFamily: normalizeReadingFont(parsed.readerStyle.fontFamily),
+                        };
+                        // Avoid triggering a redundant style re-application/resize if nothing changed
+                        if (JSON.stringify(prev) === JSON.stringify(merged)) {
+                            return prev;
+                        }
                         try {
                             localStorage.setItem('gnoril-reader-style', JSON.stringify(merged));
                         } catch {
@@ -312,32 +346,56 @@ export default function EpubReader({
     const applyStyleSettings = useCallback((newSettings: ReaderStyle) => {
         if (!rendition || !viewerRef.current) return;
 
+        const normalizedFont = normalizeReadingFont(newSettings.fontFamily);
+        const contentsList = ((rendition as any).getContents?.() as Array<{ document?: Document }>) || [];
+        contentsList.forEach((content) => {
+            void injectReadingFont(content?.document, normalizedFont);
+        });
+
         rendition.themes.fontSize(`${newSettings.fontSize}%`);
-        rendition.themes.font(newSettings.fontFamily);
+        rendition.themes.font(normalizedFont);
 
         viewerRef.current.style.paddingLeft = `${newSettings.margin}px`;
         viewerRef.current.style.paddingRight = `${newSettings.margin}px`;
 
+        const paragraphRules: Record<string, string> = {
+            'font-family': `${normalizedFont} !important`,
+            'font-size': '100% !important',
+            'font-optical-sizing': 'auto !important',
+            'font-kerning': 'normal !important',
+            'line-height': `${newSettings.lineHeight} !important`,
+            'text-align': `${newSettings.textAlign} !important`,
+            'word-spacing': `${newSettings.wordSpacing}px !important`,
+        };
+
+        if (newSettings.removeParagraphIndent !== false) {
+            paragraphRules['text-indent'] = '0 !important';
+        }
+        const paraGap = newSettings.paragraphSpacing ?? 0.8;
+        if (paraGap > 0) {
+            paragraphRules['margin-bottom'] = `${paraGap}em !important`;
+        }
+
         rendition.themes.default({
             body: {
+                'font-family': `${normalizedFont} !important`,
+                'font-optical-sizing': 'auto !important',
+                'font-kerning': 'normal !important',
                 'color': '#d1d5db !important',
                 'line-height': `${newSettings.lineHeight} !important`,
                 'text-align': `${newSettings.textAlign} !important` as any,
                 'word-spacing': `${newSettings.wordSpacing}px !important`,
             },
-            p: {
-                'font-family': `${newSettings.fontFamily} !important`,
-                'font-size': '100% !important',
-                'line-height': `${newSettings.lineHeight} !important`,
-                'text-align': `${newSettings.textAlign} !important` as any,
-                'word-spacing': `${newSettings.wordSpacing}px !important`,
-            }
+            p: paragraphRules as any,
         });
 
         if (!isResizingLayoutRef.current) {
             try {
                 if ((rendition as any).manager) {
                     const anchorCfi = currentCfiRef.current || undefined;
+                    if (anchorCfi) {
+                        pendingAnchorCfiRef.current = anchorCfi;
+                    }
                     (rendition as any).resize(undefined, undefined, anchorCfi);
                 }
             } catch (e) {
@@ -710,6 +768,7 @@ export default function EpubReader({
 
     const handleNavigate = (location: string, snippet?: string) => {
         console.log('handleNavigate called with:', location, Boolean(snippet));
+        pendingAnchorCfiRef.current = null;
 
         if (!rendition) {
             console.error('No rendition available for navigation!');
@@ -887,6 +946,7 @@ export default function EpubReader({
 
     const handleTOCNavigate = (href: string) => {
         if (!rendition) return;
+        pendingAnchorCfiRef.current = null;
 
         const hashIdx = href.indexOf('#');
         const fragment = hashIdx >= 0 ? href.slice(hashIdx) : '';
@@ -923,10 +983,47 @@ export default function EpubReader({
         const newRendition = newBook.renderTo(viewerRef.current, {
             width: '100%',
             height: '100%',
-            flow: settings.flow === 'scrolled' ? 'scrolled-doc' : 'paginated',
+            flow: settings.flow === 'scrolled' ? 'scrolled' : 'paginated',
             manager: settings.flow === 'scrolled' ? 'continuous' : 'default',
             spread: settings.spread,
         });
+
+        // Register theme + typography rules BEFORE the very first display() so epub.js
+        // has our fontSize / line-height / paragraph rules registered from frame 1.
+        const initialStyle = settingsRef.current;
+        const initialFont = normalizeReadingFont(initialStyle.fontFamily);
+        const initialParaRules: Record<string, string> = {
+            'font-family': `${initialFont} !important`,
+            'font-size': '100% !important',
+            'font-optical-sizing': 'auto !important',
+            'font-kerning': 'normal !important',
+            'line-height': `${initialStyle.lineHeight} !important`,
+            'text-align': `${initialStyle.textAlign} !important`,
+            'word-spacing': `${initialStyle.wordSpacing}px !important`,
+        };
+        if (initialStyle.removeParagraphIndent !== false) {
+            initialParaRules['text-indent'] = '0 !important';
+        }
+        const initialParaGap = initialStyle.paragraphSpacing ?? 0.8;
+        if (initialParaGap > 0) {
+            initialParaRules['margin-bottom'] = `${initialParaGap}em !important`;
+        }
+        newRendition.themes.fontSize(`${initialStyle.fontSize}%`);
+        newRendition.themes.font(initialFont);
+        newRendition.themes.default({
+            body: {
+                'font-family': `${initialFont} !important`,
+                'font-optical-sizing': 'auto !important',
+                'font-kerning': 'normal !important',
+                'color': '#d1d5db !important',
+                'line-height': `${initialStyle.lineHeight} !important`,
+                'text-align': `${initialStyle.textAlign} !important` as any,
+                'word-spacing': `${initialStyle.wordSpacing}px !important`,
+            },
+            p: initialParaRules as any,
+        });
+        prevAppliedSettingsRef.current = JSON.stringify(initialStyle);
+        initialDisplayStartedRef.current = false;
 
         newBook.loaded.navigation.then((nav) => {
             setToc(nav.toc);
@@ -978,22 +1075,31 @@ export default function EpubReader({
             renderedBookId = storeBookId;
             initializeBook(storeBookId);
 
-            // Try to load reading progress from Zustand store first
-            const storeProgress = getReadingProgress(storeBookId);
-            if (storeProgress && storeProgress.currentCfi) {
-                newRendition.display(storeProgress.currentCfi);
-                setHasRestored(true);
-            } else {
-                // Fallback to localStorage
-                const savedLocation = localStorage.getItem(bKey);
-                if (savedLocation) {
-                    newRendition.display(savedLocation);
-                    // Migrate to Zustand store
-                    updateReadingProgress(storeBookId, savedLocation);
+            // Try to load reading progress from Zustand store first (skip if reactive restore already kicked off)
+            if (!initialDisplayStartedRef.current) {
+                const storeProgress = getReadingProgress(storeBookId);
+                if (storeProgress && storeProgress.currentCfi) {
+                    initialDisplayStartedRef.current = true;
+                    currentCfiRef.current = storeProgress.currentCfi;
+                    pendingAnchorCfiRef.current = storeProgress.currentCfi;
+                    newRendition.display(storeProgress.currentCfi);
                     setHasRestored(true);
                 } else {
-                    newRendition.display();
-                    // Don't set hasRestored(true) - wait for reactive sync
+                    // Fallback to localStorage
+                    const savedLocation = localStorage.getItem(bKey);
+                    if (savedLocation) {
+                        initialDisplayStartedRef.current = true;
+                        currentCfiRef.current = savedLocation;
+                        pendingAnchorCfiRef.current = savedLocation;
+                        newRendition.display(savedLocation);
+                        // Migrate to Zustand store
+                        updateReadingProgress(storeBookId, savedLocation);
+                        setHasRestored(true);
+                    } else {
+                        initialDisplayStartedRef.current = true;
+                        newRendition.display();
+                        // Don't set hasRestored(true) - wait for reactive sync
+                    }
                 }
             }
 
@@ -1028,8 +1134,9 @@ export default function EpubReader({
         }
 
         newRendition.on('relocated', (location: any) => {
-            // Ignore intermediate reflow relocations while the sidebar is opening/closing/resizing
-            if (isResizingLayoutRef.current) {
+            // Ignore intermediate/pre-style reflow relocations while the sidebar is resizing
+            // or while waiting for post-style/post-font re-anchoring after a view render.
+            if (isResizingLayoutRef.current || pendingAnchorCfiRef.current) {
                 return;
             }
 
@@ -1093,9 +1200,53 @@ export default function EpubReader({
             }
         });
 
-        // Re-render highlight underlays whenever content is rendered
-        newRendition.on('rendered', () => {
+        // Re-anchor to pendingAnchorCfi AFTER hooks.content (themes, fontSize, line-height,
+        // and bundled @font-face) finishes expanding the iframe columns, and redraw highlights.
+        // Without this, epub.js measures view.locationOf(cfi) BEFORE hooks.content runs,
+        // causing scrollLeft to land pages earlier once custom typography expands the layout.
+        newRendition.on('rendered', (_section: any, view: any) => {
             if (disposed) return;
+
+            const anchorCfi = pendingAnchorCfiRef.current;
+            if (anchorCfi) {
+                const doc: Document | undefined = view?.contents?.document;
+                const reanchor = async () => {
+                    try {
+                        if (doc) {
+                            await injectReadingFont(doc, settingsRef.current.fontFamily);
+                            if (doc.fonts?.ready) {
+                                await doc.fonts.ready;
+                            }
+                        }
+                        if (disposed || pendingAnchorCfiRef.current !== anchorCfi) return;
+                        await new Promise<void>((resolve) =>
+                            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+                        );
+                        if (disposed || pendingAnchorCfiRef.current !== anchorCfi) return;
+
+                        // Re-expand view width/height for final font metrics before moving to anchorCfi
+                        try {
+                            view?.expand?.();
+                            const mgr = (newRendition as any).manager;
+                            if (mgr?.layout && view?.contents) {
+                                mgr.layout.format(view.contents, view.section, view.axis);
+                                view?.expand?.();
+                            }
+                        } catch {
+                            // non-fatal
+                        }
+
+                        pendingAnchorCfiRef.current = null;
+                        await newRendition.display(anchorCfi);
+                    } catch {
+                        if (pendingAnchorCfiRef.current === anchorCfi) {
+                            pendingAnchorCfiRef.current = null;
+                        }
+                    }
+                };
+                void reanchor();
+            }
+
             clearTimeout(highlightRenderTimer);
             highlightRenderTimer = setTimeout(() => {
                 const currentAnnotations = renderedBookId ? storeGetAnnotations(renderedBookId) : [];
@@ -1126,10 +1277,12 @@ export default function EpubReader({
             }
         });
 
-        // Register hook to handle content (images, links, and iframe user activity)
+        // Register hook to handle content (offline reading fonts, images, links, and iframe user activity)
         (newRendition as any).hooks.content.register((contents: any) => {
             const doc = contents.document;
             const win = contents.window;
+
+            void injectReadingFont(doc, settingsRef.current.fontFamily);
 
             const notifyActivity = () => onUserActivityRef.current?.();
             if (doc) {
@@ -1213,18 +1366,52 @@ export default function EpubReader({
             if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) {
                 return;
             }
-            if (e.key === 'ArrowLeft') newRendition.prev();
-            if (e.key === 'ArrowRight') newRendition.next();
+            if (e.key === 'ArrowLeft') {
+                pendingAnchorCfiRef.current = null;
+                newRendition.prev();
+            }
+            if (e.key === 'ArrowRight') {
+                pendingAnchorCfiRef.current = null;
+                newRendition.next();
+            }
             if (e.key === 'Escape') onCloseRef.current();
         };
 
+        const handleZoomKeyDown = (e: KeyboardEvent) => {
+            if (!(e.metaKey || e.ctrlKey)) return;
+            const target = e.target as HTMLElement;
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) {
+                return;
+            }
+            if (e.key === '=' || e.key === '+') {
+                e.preventDefault();
+                const cur = settingsRef.current;
+                handleSettingsChange({ ...cur, fontSize: Math.min(350, cur.fontSize + 10) });
+            } else if (e.key === '-') {
+                e.preventDefault();
+                const cur = settingsRef.current;
+                handleSettingsChange({ ...cur, fontSize: Math.max(50, cur.fontSize - 10) });
+            } else if (e.key === '0') {
+                e.preventDefault();
+                const cur = settingsRef.current;
+                handleSettingsChange({ ...cur, fontSize: 100 });
+            }
+        };
+
         window.addEventListener('keyup', handleKeyPress);
+        window.addEventListener('keydown', handleZoomKeyDown);
         newRendition.on('keyup', handleKeyPress);
+        newRendition.on('keydown', handleZoomKeyDown);
 
         return () => {
             disposed = true;
             clearTimeout(highlightRenderTimer);
             window.removeEventListener('keyup', handleKeyPress);
+            window.removeEventListener('keydown', handleZoomKeyDown);
+            const storeBookId = bookId || bookKeyRef.current;
+            if (storeBookId) {
+                flushReadingProgress(storeBookId);
+            }
             if (newBook) {
                 newBook.destroy();
             }
@@ -1232,7 +1419,7 @@ export default function EpubReader({
                 viewerRef.current.innerHTML = '';
             }
         };
-    }, [bookId, data, settings.flow, settings.spread, renderHighlightUnderlays, storeGetAnnotations]);
+    }, [bookId, data, settings.flow, settings.spread, renderHighlightUnderlays, storeGetAnnotations, handleSettingsChange, flushReadingProgress]);
 
     const annotationsRef = useRef<Annotation[]>(annotations);
     useEffect(() => {
@@ -1240,16 +1427,20 @@ export default function EpubReader({
     }, [annotations]);
 
     useEffect(() => {
-        if (rendition) {
-            applyStyleSettings(settings);
-
-            // Re-render highlights after text reflows (delay needed for layout)
-            const timer = setTimeout(() => {
-                renderHighlightUnderlays(rendition, annotationsRef.current);
-            }, 150);
-
-            return () => clearTimeout(timer);
+        if (!rendition) return;
+        const serialized = JSON.stringify(settings);
+        if (prevAppliedSettingsRef.current === serialized) {
+            return;
         }
+        prevAppliedSettingsRef.current = serialized;
+        applyStyleSettings(settings);
+
+        // Re-render highlights after text reflows (delay needed for layout)
+        const timer = setTimeout(() => {
+            renderHighlightUnderlays(rendition, annotationsRef.current);
+        }, 150);
+
+        return () => clearTimeout(timer);
     }, [rendition, settings, applyStyleSettings, renderHighlightUnderlays]);
 
     // Sync from store and re-render
@@ -1266,8 +1457,14 @@ export default function EpubReader({
         }
     }, [rendition, annotations, renderHighlightUnderlays]);
 
-    const prevPage = () => rendition?.prev();
-    const nextPage = () => rendition?.next();
+    const prevPage = () => {
+        pendingAnchorCfiRef.current = null;
+        rendition?.prev();
+    };
+    const nextPage = () => {
+        pendingAnchorCfiRef.current = null;
+        rendition?.next();
+    };
 
     const handleEditAnnotation = (note: string) => {
         if (!activeAnnotation || !rendition) return;
@@ -1329,8 +1526,12 @@ export default function EpubReader({
 
         // Lock the pre-resize CFI across the CSS transition / drag-resize sequence
         if (!isResizingLayoutRef.current) {
-            resizeAnchorCfiRef.current =
+            const anchor =
                 currentCfiRef.current || (rendition.location as any)?.start?.cfi || null;
+            resizeAnchorCfiRef.current = anchor;
+            if (anchor) {
+                pendingAnchorCfiRef.current = anchor;
+            }
             isResizingLayoutRef.current = true;
         }
 
@@ -1341,6 +1542,9 @@ export default function EpubReader({
                 const manager = (rendition as any).manager;
                 if (manager) {
                     const prevStage = manager._stageSize ? { ...manager._stageSize } : null;
+                    if (anchorCfi) {
+                        pendingAnchorCfiRef.current = anchorCfi;
+                    }
                     (rendition as any).resize(undefined, undefined, anchorCfi || undefined);
                     const nextStage = manager._stageSize;
                     const sizeChanged =
@@ -1350,14 +1554,13 @@ export default function EpubReader({
                         prevStage.height !== nextStage.height;
 
                     if (anchorCfi && !sizeChanged) {
+                        pendingAnchorCfiRef.current = null;
                         await rendition.display(anchorCfi);
-                    } else if (anchorCfi && (rendition as any).q?.enqueue) {
-                        // Wait for onResized's queued display(anchorCfi) to settle before re-enabling relocated writes
-                        await (rendition as any).q.enqueue(() => Promise.resolve());
                     }
                 }
             } catch (e) {
                 console.warn('Resize failed:', e);
+                pendingAnchorCfiRef.current = null;
             } finally {
                 isResizingLayoutRef.current = false;
             }
@@ -1393,12 +1596,26 @@ export default function EpubReader({
 
                         {settings.flow === 'paginated' && (
                             <>
-                                <button className="nav-btn prev" onClick={prevPage}>
-                                    <FiChevronLeft size={32} />
-                                </button>
-                                <button className="nav-btn next" onClick={nextPage}>
-                                    <FiChevronRight size={32} />
-                                </button>
+                                <div className="nav-zone prev group">
+                                    <button
+                                        type="button"
+                                        className="nav-btn opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                                        onClick={prevPage}
+                                        aria-label="Previous page"
+                                    >
+                                        <FiChevronLeft size={32} />
+                                    </button>
+                                </div>
+                                <div className="nav-zone next group">
+                                    <button
+                                        type="button"
+                                        className="nav-btn opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                                        onClick={nextPage}
+                                        aria-label="Next page"
+                                    >
+                                        <FiChevronRight size={32} />
+                                    </button>
+                                </div>
                             </>
                         )}
 
