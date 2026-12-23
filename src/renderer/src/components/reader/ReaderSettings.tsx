@@ -2,7 +2,13 @@ import React from 'react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { FiAlignLeft, FiAlignCenter, FiAlignRight, FiAlignJustify, FiRotateCcw } from 'react-icons/fi';
+import { FiAlignLeft, FiAlignCenter, FiAlignRight, FiAlignJustify, FiRotateCcw, FiCheck } from 'react-icons/fi';
+import {
+    DEFAULT_READING_FONT,
+    READING_FONTS,
+    preloadAllReadingFontPreviews,
+    resolveReadingFontOption,
+} from '@/lib/readingFonts';
 
 export interface ReaderStyle {
     fontSize: number;
@@ -13,6 +19,8 @@ export interface ReaderStyle {
     lineHeight: number;
     wordSpacing: number;
     textAlign: 'left' | 'center' | 'right' | 'justify';
+    removeParagraphIndent?: boolean;
+    paragraphSpacing?: number;
     layoutLocked?: boolean;
     highlightRounded?: boolean;
     invertColors?: boolean;
@@ -27,23 +35,19 @@ interface ReaderSettingsProps {
 
 const DEFAULT_STYLE: ReaderStyle = {
     fontSize: 100,
-    fontFamily: 'Inter, sans-serif',
+    fontFamily: DEFAULT_READING_FONT,
     margin: 40,
     flow: 'paginated',
     spread: 'none',
     lineHeight: 1.6,
     wordSpacing: 0,
     textAlign: 'left',
+    removeParagraphIndent: true,
+    paragraphSpacing: 0.8,
     layoutLocked: false,
     highlightRounded: false,
     invertColors: true,
 };
-
-const FONT_OPTIONS = [
-    { label: 'Sans', value: 'Inter, sans-serif', style: { fontFamily: 'Inter, sans-serif' } },
-    { label: 'Serif', value: 'Merriweather, serif', style: { fontFamily: 'Merriweather, serif' } },
-    { label: 'Mono', value: 'Fira Code, monospace', style: { fontFamily: 'Fira Code, monospace' } },
-];
 
 const ALIGN_OPTIONS: { value: ReaderStyle['textAlign']; label: string; icon: React.ReactNode }[] = [
     { value: 'left', label: 'Left', icon: <FiAlignLeft size={14} /> },
@@ -85,6 +89,14 @@ export const ReaderSettings: React.FC<ReaderSettingsProps> = ({
         setLocalSettings(settings);
     }, [settings]);
 
+    React.useEffect(() => {
+        if (isOpen) {
+            void preloadAllReadingFontPreviews(document);
+        }
+    }, [isOpen]);
+
+    const activeFontId = resolveReadingFontOption(localSettings.fontFamily).id;
+
     const handleLocalChange = <K extends keyof ReaderStyle>(key: K, value: ReaderStyle[K]) => {
         setLocalSettings((prev) => ({ ...prev, [key]: value }));
     };
@@ -96,7 +108,7 @@ export const ReaderSettings: React.FC<ReaderSettingsProps> = ({
     };
 
     const stepFontSize = (delta: number) => {
-        const next = Math.min(200, Math.max(50, localSettings.fontSize + delta));
+        const next = Math.min(350, Math.max(50, localSettings.fontSize + delta));
         handleCommit('fontSize', next);
     };
 
@@ -139,23 +151,35 @@ export const ReaderSettings: React.FC<ReaderSettingsProps> = ({
                                 Typography
                             </h3>
 
-                            {/* Font Family segmented control */}
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-muted/60">
-                                {FONT_OPTIONS.map((opt) => {
-                                    const active = localSettings.fontFamily === opt.value;
+                            {/* Reading-engineered Font Family picker */}
+                            <div className="space-y-1">
+                                {READING_FONTS.map((opt) => {
+                                    const active = activeFontId === opt.id;
                                     return (
                                         <button
-                                            key={opt.value}
+                                            key={opt.id}
                                             type="button"
-                                            onClick={() => handleCommit('fontFamily', opt.value)}
-                                            style={opt.style}
-                                            className={`py-1.5 text-xs rounded-md transition-all ${
+                                            onClick={() => handleCommit('fontFamily', opt.fontFamily)}
+                                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left transition-all ${
                                                 active
-                                                    ? 'bg-background text-foreground font-medium shadow-xs'
-                                                    : 'text-muted-foreground hover:text-foreground'
+                                                    ? 'bg-primary/8 border-primary/40 text-foreground'
+                                                    : 'bg-transparent border-transparent hover:bg-muted/50 text-foreground/85'
                                             }`}
                                         >
-                                            {opt.label}
+                                            <div className="min-w-0">
+                                                <div
+                                                    style={{ fontFamily: opt.fontFamily }}
+                                                    className="text-sm leading-tight truncate"
+                                                >
+                                                    {opt.name}
+                                                </div>
+                                                <div className="text-[10px] text-muted-foreground mt-0.5 truncate">
+                                                    {opt.descriptor}
+                                                </div>
+                                            </div>
+                                            {active && (
+                                                <FiCheck size={14} className="shrink-0 text-primary" />
+                                            )}
                                         </button>
                                     );
                                 })}
@@ -181,7 +205,7 @@ export const ReaderSettings: React.FC<ReaderSettingsProps> = ({
                                         <button
                                             type="button"
                                             onClick={() => stepFontSize(10)}
-                                            disabled={localSettings.fontSize >= 200}
+                                            disabled={localSettings.fontSize >= 350}
                                             className="px-2 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
                                             aria-label="Increase font size"
                                         >
@@ -191,7 +215,7 @@ export const ReaderSettings: React.FC<ReaderSettingsProps> = ({
                                 </div>
                                 <Slider
                                     min={50}
-                                    max={200}
+                                    max={350}
                                     step={10}
                                     value={[localSettings.fontSize]}
                                     onValueChange={(vals) => handleLocalChange('fontSize', vals[0])}
@@ -279,6 +303,32 @@ export const ReaderSettings: React.FC<ReaderSettingsProps> = ({
                                     value={[localSettings.wordSpacing]}
                                     onValueChange={(vals) => handleLocalChange('wordSpacing', vals[0])}
                                     onValueCommit={(vals) => handleCommit('wordSpacing', vals[0])}
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-xs text-foreground/80">Paragraph Spacing</span>
+                                    <span className="text-xs text-muted-foreground tabular-nums">
+                                        {(localSettings.paragraphSpacing ?? 0.8).toFixed(1)}em
+                                    </span>
+                                </div>
+                                <Slider
+                                    min={0}
+                                    max={2}
+                                    step={0.1}
+                                    value={[localSettings.paragraphSpacing ?? 0.8]}
+                                    onValueChange={(vals) => handleLocalChange('paragraphSpacing', vals[0])}
+                                    onValueCommit={(vals) => handleCommit('paragraphSpacing', vals[0])}
+                                />
+                            </div>
+
+                            <div className="flex items-center justify-between pt-1">
+                                <span className="text-xs text-foreground/80">Remove Paragraph Indent</span>
+                                <ToggleSwitch
+                                    label="Remove Paragraph Indent"
+                                    checked={localSettings.removeParagraphIndent !== false}
+                                    onChange={(val) => handleCommit('removeParagraphIndent', val)}
                                 />
                             </div>
                         </section>

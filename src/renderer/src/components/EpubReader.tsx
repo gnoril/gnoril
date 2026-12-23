@@ -16,6 +16,11 @@ import { BookInfo, type BookMetadata } from './BookInfo';
 import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
 import { useBookStore } from '@/stores';
 import { fetchSettings, updateSettings } from '@/services/api';
+import {
+    DEFAULT_READING_FONT,
+    injectReadingFont,
+    normalizeReadingFont,
+} from '@/lib/readingFonts';
 import './EpubReader.css';
 
 interface EpubReaderProps {
@@ -227,26 +232,38 @@ export default function EpubReader({
 
     const DEFAULT_READER_STYLE: ReaderStyle = {
         fontSize: 100,
-        fontFamily: 'Inter, sans-serif',
+        fontFamily: DEFAULT_READING_FONT,
         margin: 40,
         flow: 'paginated',
         spread: 'none',
         lineHeight: 1.6,
         wordSpacing: 0,
         textAlign: 'left',
+        removeParagraphIndent: true,
+        paragraphSpacing: 0.8,
     };
 
     const [settings, setSettings] = useState<ReaderStyle>(() => {
         try {
             const cached = localStorage.getItem('gnoril-reader-style');
             if (cached) {
-                return { ...DEFAULT_READER_STYLE, ...JSON.parse(cached) };
+                const parsed = JSON.parse(cached);
+                return {
+                    ...DEFAULT_READER_STYLE,
+                    ...parsed,
+                    fontFamily: normalizeReadingFont(parsed?.fontFamily),
+                };
             }
         } catch {
             // ignore corrupt localStorage
         }
         return DEFAULT_READER_STYLE;
     });
+
+    const settingsRef = useRef<ReaderStyle>(settings);
+    useEffect(() => {
+        settingsRef.current = settings;
+    }, [settings]);
 
     // Hydrate reader formatting from backend user_settings.reader_config_json
     useEffect(() => {
@@ -256,7 +273,11 @@ export default function EpubReader({
                 const parsed = JSON.parse(userSettings.reader_config_json);
                 if (parsed?.readerStyle && typeof parsed.readerStyle === 'object') {
                     setSettings((prev) => {
-                        const merged = { ...prev, ...parsed.readerStyle };
+                        const merged = {
+                            ...prev,
+                            ...parsed.readerStyle,
+                            fontFamily: normalizeReadingFont(parsed.readerStyle.fontFamily),
+                        };
                         try {
                             localStorage.setItem('gnoril-reader-style', JSON.stringify(merged));
                         } catch {
@@ -312,26 +333,47 @@ export default function EpubReader({
     const applyStyleSettings = useCallback((newSettings: ReaderStyle) => {
         if (!rendition || !viewerRef.current) return;
 
+        const normalizedFont = normalizeReadingFont(newSettings.fontFamily);
+        const contentsList = ((rendition as any).getContents?.() as Array<{ document?: Document }>) || [];
+        contentsList.forEach((content) => {
+            void injectReadingFont(content?.document, normalizedFont);
+        });
+
         rendition.themes.fontSize(`${newSettings.fontSize}%`);
-        rendition.themes.font(newSettings.fontFamily);
+        rendition.themes.font(normalizedFont);
 
         viewerRef.current.style.paddingLeft = `${newSettings.margin}px`;
         viewerRef.current.style.paddingRight = `${newSettings.margin}px`;
 
+        const paragraphRules: Record<string, string> = {
+            'font-family': `${normalizedFont} !important`,
+            'font-size': '100% !important',
+            'font-optical-sizing': 'auto !important',
+            'font-kerning': 'normal !important',
+            'line-height': `${newSettings.lineHeight} !important`,
+            'text-align': `${newSettings.textAlign} !important`,
+            'word-spacing': `${newSettings.wordSpacing}px !important`,
+        };
+
+        if (newSettings.removeParagraphIndent !== false) {
+            paragraphRules['text-indent'] = '0 !important';
+        }
+        const paraGap = newSettings.paragraphSpacing ?? 0.8;
+        if (paraGap > 0) {
+            paragraphRules['margin-bottom'] = `${paraGap}em !important`;
+        }
+
         rendition.themes.default({
             body: {
+                'font-family': `${normalizedFont} !important`,
+                'font-optical-sizing': 'auto !important',
+                'font-kerning': 'normal !important',
                 'color': '#d1d5db !important',
                 'line-height': `${newSettings.lineHeight} !important`,
                 'text-align': `${newSettings.textAlign} !important` as any,
                 'word-spacing': `${newSettings.wordSpacing}px !important`,
             },
-            p: {
-                'font-family': `${newSettings.fontFamily} !important`,
-                'font-size': '100% !important',
-                'line-height': `${newSettings.lineHeight} !important`,
-                'text-align': `${newSettings.textAlign} !important` as any,
-                'word-spacing': `${newSettings.wordSpacing}px !important`,
-            }
+            p: paragraphRules as any,
         });
 
         if (!isResizingLayoutRef.current) {
@@ -1126,10 +1168,12 @@ export default function EpubReader({
             }
         });
 
-        // Register hook to handle content (images, links, and iframe user activity)
+        // Register hook to handle content (offline reading fonts, images, links, and iframe user activity)
         (newRendition as any).hooks.content.register((contents: any) => {
             const doc = contents.document;
             const win = contents.window;
+
+            void injectReadingFont(doc, settingsRef.current.fontFamily);
 
             const notifyActivity = () => onUserActivityRef.current?.();
             if (doc) {
@@ -1218,13 +1262,37 @@ export default function EpubReader({
             if (e.key === 'Escape') onCloseRef.current();
         };
 
+        const handleZoomKeyDown = (e: KeyboardEvent) => {
+            if (!(e.metaKey || e.ctrlKey)) return;
+            const target = e.target as HTMLElement;
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) {
+                return;
+            }
+            if (e.key === '=' || e.key === '+') {
+                e.preventDefault();
+                const cur = settingsRef.current;
+                handleSettingsChange({ ...cur, fontSize: Math.min(350, cur.fontSize + 10) });
+            } else if (e.key === '-') {
+                e.preventDefault();
+                const cur = settingsRef.current;
+                handleSettingsChange({ ...cur, fontSize: Math.max(50, cur.fontSize - 10) });
+            } else if (e.key === '0') {
+                e.preventDefault();
+                const cur = settingsRef.current;
+                handleSettingsChange({ ...cur, fontSize: 100 });
+            }
+        };
+
         window.addEventListener('keyup', handleKeyPress);
+        window.addEventListener('keydown', handleZoomKeyDown);
         newRendition.on('keyup', handleKeyPress);
+        newRendition.on('keydown', handleZoomKeyDown);
 
         return () => {
             disposed = true;
             clearTimeout(highlightRenderTimer);
             window.removeEventListener('keyup', handleKeyPress);
+            window.removeEventListener('keydown', handleZoomKeyDown);
             if (newBook) {
                 newBook.destroy();
             }
@@ -1232,7 +1300,7 @@ export default function EpubReader({
                 viewerRef.current.innerHTML = '';
             }
         };
-    }, [bookId, data, settings.flow, settings.spread, renderHighlightUnderlays, storeGetAnnotations]);
+    }, [bookId, data, settings.flow, settings.spread, renderHighlightUnderlays, storeGetAnnotations, handleSettingsChange]);
 
     const annotationsRef = useRef<Annotation[]>(annotations);
     useEffect(() => {
@@ -1393,12 +1461,26 @@ export default function EpubReader({
 
                         {settings.flow === 'paginated' && (
                             <>
-                                <button className="nav-btn prev" onClick={prevPage}>
-                                    <FiChevronLeft size={32} />
-                                </button>
-                                <button className="nav-btn next" onClick={nextPage}>
-                                    <FiChevronRight size={32} />
-                                </button>
+                                <div className="nav-zone prev group">
+                                    <button
+                                        type="button"
+                                        className="nav-btn opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                                        onClick={prevPage}
+                                        aria-label="Previous page"
+                                    >
+                                        <FiChevronLeft size={32} />
+                                    </button>
+                                </div>
+                                <div className="nav-zone next group">
+                                    <button
+                                        type="button"
+                                        className="nav-btn opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                                        onClick={nextPage}
+                                        aria-label="Next page"
+                                    >
+                                        <FiChevronRight size={32} />
+                                    </button>
+                                </div>
                             </>
                         )}
 

@@ -591,21 +591,27 @@ export default function PdfReader({
                             )}
                         </div>
 
-                        {/* Navigation buttons */}
-                        <button
-                            className="absolute left-4 top-1/2 transform -translate-y-1/2 z-30 p-2 rounded-full bg-background/80 text-foreground/70 hover:bg-accent backdrop-blur-sm transition-all disabled:opacity-0 disabled:pointer-events-none shadow-md border border-border"
-                            onClick={prevPage}
-                            disabled={currentPage <= 1}
-                        >
-                            <FiChevronLeft size={32} />
-                        </button>
-                        <button
-                            className="absolute right-4 top-1/2 transform -translate-y-1/2 z-30 p-2 rounded-full bg-background/80 text-foreground/70 hover:bg-accent backdrop-blur-sm transition-all disabled:opacity-0 disabled:pointer-events-none shadow-md border border-border"
-                            onClick={nextPage}
-                            disabled={currentPage >= numPages}
-                        >
-                            <FiChevronRight size={32} />
-                        </button>
+                        {/* Navigation buttons (revealed on nearby edge hover) */}
+                        <div className="group absolute left-0 top-1/2 -translate-y-1/2 w-[72px] h-44 flex items-center justify-center z-30">
+                            <button
+                                className="p-2 rounded-full bg-background/80 text-foreground/70 hover:bg-accent backdrop-blur-sm transition-all duration-200 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0 disabled:group-hover:opacity-0 disabled:pointer-events-none shadow-md border border-border"
+                                onClick={prevPage}
+                                disabled={currentPage <= 1}
+                                aria-label="Previous page"
+                            >
+                                <FiChevronLeft size={32} />
+                            </button>
+                        </div>
+                        <div className="group absolute right-0 top-1/2 -translate-y-1/2 w-[72px] h-44 flex items-center justify-center z-30">
+                            <button
+                                className="p-2 rounded-full bg-background/80 text-foreground/70 hover:bg-accent backdrop-blur-sm transition-all duration-200 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0 disabled:group-hover:opacity-0 disabled:pointer-events-none shadow-md border border-border"
+                                onClick={nextPage}
+                                disabled={currentPage >= numPages}
+                                aria-label="Next page"
+                            >
+                                <FiChevronRight size={32} />
+                            </button>
+                        </div>
                     </div>
                 }
                 sidebar={
