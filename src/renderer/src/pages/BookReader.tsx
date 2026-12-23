@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom'
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import EpubReader from '@/components/EpubReader';
 import PdfReader from '@/components/PdfReader';
-import { fetchBook, fetchBooks } from '@/services/api';
+import { fetchBook, fetchBooks, markBookOpened } from '@/services/api';
 import { useBookStore } from '@/stores/bookStore';
 import { downloadBook } from '@/lib/bookCache';
 import { updateLastOpened } from '@/utils/storage';
@@ -45,6 +45,12 @@ export function BookReader() {
                 const buffer = await downloadBook(bookId);
                 setBookData(buffer);
 
+                try {
+                    await markBookOpened(bookId);
+                } catch (error) {
+                    console.warn('Failed to update last opened book', error);
+                }
+
                 // 3. Load available books for sidebar
                 try {
                     const booksRes = await fetchBooks();
@@ -57,9 +63,6 @@ export function BookReader() {
                 } catch (e) {
                     console.warn("Failed to load available books", e);
                 }
-
-                // TODO: Update last opened on backend
-                // updateLastOpened(bookId); // Deprecated local call
             } catch (error) {
                 console.error("Error loading book:", error);
             } finally {

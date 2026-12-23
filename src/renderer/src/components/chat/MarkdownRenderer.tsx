@@ -9,8 +9,8 @@ import { TikzRenderer } from './TikzRenderer';
 interface MarkdownRendererProps {
     content: string;
     /** Sources for the message, in citation order ([1] = references[0]) */
-    references?: { location?: string }[];
-    onNavigate?: (location: string) => void;
+    references?: { location?: string; text?: string }[];
+    onNavigate?: (location: string, snippet?: string) => void;
 }
 
 // ReactMarkdown has already separated real links and inline code from text.
@@ -39,7 +39,7 @@ function InlineText({ children, references, onNavigate }: InlineTextProps) {
                     key={i}
                     type="button"
                     disabled={!clickable}
-                    onClick={() => location && onNavigate?.(location)}
+                    onClick={() => location && onNavigate?.(location, reference?.text)}
                     title={clickable ? `Go to source ${n}` : `Source ${n}`}
                     className={`inline-flex items-center align-baseline mx-0.5 px-1.5 rounded-full text-[10px] bg-white/5 text-foreground/60 border border-white/10 transition-colors ${clickable ? 'cursor-pointer hover:bg-white/10 hover:text-foreground/90' : 'cursor-default'}`}
                 >
