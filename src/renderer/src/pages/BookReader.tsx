@@ -1,9 +1,9 @@
 
 import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import EpubReader from '@/components/EpubReader';
 import PdfReader from '@/components/PdfReader';
-import { fetchBook, fetchBooks, markBookOpened } from '@/services/api';
+import { fetchBook, fetchBooks, fetchBookStats, markBookOpened, recordReadingSession } from '@/services/api';
 import { useBookStore } from '@/stores/bookStore';
 import { downloadBook } from '@/lib/bookCache';
 import { updateLastOpened } from '@/utils/storage';
@@ -20,6 +20,107 @@ export function BookReader() {
     const [loading, setLoading] = useState(true);
     const [availableBooks, setAvailableBooks] = useState<any[]>([]); // Using any to simplify transition
     const [fileType, setFileType] = useState<'epub' | 'pdf'>('epub');
+    const [estimatedMinutesLeft, setEstimatedMinutesLeft] = useState<number | null>(null);
+    const [isPersonalizedPace, setIsPersonalizedPace] = useState(false);
+    const activeSecondsRef = useRef(0);
+    const sessionStartRef = useRef<string>(new Date().toISOString());
+    const lastInteractionRef = useRef<number>(Date.now());
+    const isFocusedRef = useRef<boolean>(typeof document !== 'undefined' ? document.hasFocus() : true);
+
+    // Fetch book reading pace / time-left estimate
+    const refreshStats = useCallback(async (id: string) => {
+        try {
+            const stats = await fetchBookStats(id);
+            setEstimatedMinutesLeft(stats.estimated_minutes_left);
+            setIsPersonalizedPace(stats.is_personalized);
+        } catch {
+            // non-fatal
+        }
+    }, []);
+
+    // Track active reading time (pauses on window blur, hidden tab, or 2.5m idle)
+    useEffect(() => {
+        if (!bookId || loading || !bookData) return;
+
+        activeSecondsRef.current = 0;
+        sessionStartRef.current = new Date().toISOString();
+        lastInteractionRef.current = Date.now();
+        isFocusedRef.current = document.hasFocus();
+        refreshStats(bookId);
+
+        const IDLE_MS = 150_000; // 2.5 minutes
+
+        const fmtLocalDay = (d: Date) => {
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const da = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${da}`;
+        };
+
+        const flush = async () => {
+            const elapsed = activeSecondsRef.current;
+            if (elapsed < 5) return;
+            activeSecondsRef.current = 0;
+            const startedAt = sessionStartRef.current;
+            const now = new Date();
+            sessionStartRef.current = now.toISOString();
+            try {
+                await recordReadingSession({
+                    book_id: bookId,
+                    started_at: startedAt,
+                    ended_at: now.toISOString(),
+                    duration_seconds: elapsed,
+                    day: fmtLocalDay(now),
+                });
+                refreshStats(bookId);
+            } catch {
+                // ignore transient network errors
+            }
+        };
+
+        const onInteract = () => {
+            lastInteractionRef.current = Date.now();
+        };
+        const onFocus = () => {
+            isFocusedRef.current = true;
+            lastInteractionRef.current = Date.now();
+        };
+        const onBlur = () => {
+            isFocusedRef.current = false;
+        };
+        const onVisibility = () => {
+            isFocusedRef.current = !document.hidden && document.hasFocus();
+            if (isFocusedRef.current) lastInteractionRef.current = Date.now();
+        };
+
+        window.addEventListener('focus', onFocus);
+        window.addEventListener('blur', onBlur);
+        window.addEventListener('pointerdown', onInteract, { passive: true });
+        window.addEventListener('keydown', onInteract, { passive: true });
+        window.addEventListener('wheel', onInteract, { passive: true });
+        document.addEventListener('visibilitychange', onVisibility);
+
+        const tick = setInterval(() => {
+            const idle = Date.now() - lastInteractionRef.current > IDLE_MS;
+            if (isFocusedRef.current && !document.hidden && !idle) {
+                activeSecondsRef.current += 1;
+            }
+        }, 1000);
+
+        const flusher = setInterval(flush, 60_000);
+
+        return () => {
+            clearInterval(tick);
+            clearInterval(flusher);
+            window.removeEventListener('focus', onFocus);
+            window.removeEventListener('blur', onBlur);
+            window.removeEventListener('pointerdown', onInteract);
+            window.removeEventListener('keydown', onInteract);
+            window.removeEventListener('wheel', onInteract);
+            document.removeEventListener('visibilitychange', onVisibility);
+            void flush();
+        };
+    }, [bookId, loading, bookData, refreshStats]);
 
     // Load book data
     const setCurrentBook = useBookStore(state => state.setCurrentBook);
@@ -161,8 +262,24 @@ export function BookReader() {
         return <Navigate to="/" replace />;
     }
 
+    const formatTimeLeft = (mins: number) => {
+        if (mins <= 0) return 'Done';
+        if (mins < 60) return `~${mins}m left`;
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        return m > 0 ? `~${h}h ${m}m left` : `~${h}h left`;
+    };
+
     return (
-        <div className="min-h-screen bg-background text-foreground">
+        <div className="min-h-screen bg-background text-foreground relative">
+            {estimatedMinutesLeft !== null && (
+                <div
+                    className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none px-2.5 py-1 rounded-full bg-background/80 backdrop-blur border border-border text-[11px] text-muted-foreground shadow-sm"
+                    title={isPersonalizedPace ? 'Estimated from your reading pace' : 'Estimated at default 250 WPM'}
+                >
+                    {formatTimeLeft(estimatedMinutesLeft)}
+                </div>
+            )}
             {fileType === 'pdf' ? (
                 <PdfReader
                     data={bookData}

@@ -1,6 +1,22 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { fetchBooks, uploadFile, uploadFromPath, uploadFromUrl, createBook, deleteBook, fetchProcessingJobs, type ProcessingJob } from '@/services/api';
+import {
+    fetchBooks,
+    fetchCollections,
+    createCollection,
+    deleteCollection,
+    addBooksToCollection,
+    removeBookFromCollection,
+    uploadFile,
+    uploadFromPath,
+    uploadFromUrl,
+    createBook,
+    deleteBook,
+    fetchProcessingJobs,
+    type Collection,
+    type ProcessingJob
+} from '@/services/api';
+import { ReadingHeatmap } from '@/components/library/ReadingHeatmap';
 import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
 import {
@@ -19,7 +35,9 @@ import {
     FiChevronLeft,
     FiChevronRight,
     FiCpu,
-    FiLink
+    FiLink,
+    FiFolder,
+    FiPlus
 } from 'react-icons/fi';
 
 interface UIBook {
@@ -65,6 +83,11 @@ export function Library() {
     const [showUrlModal, setShowUrlModal] = useState(false);
     const [importUrl, setImportUrl] = useState('');
     const [processingJobs, setProcessingJobs] = useState<ProcessingJob[]>([]);
+    const [collections, setCollections] = useState<Collection[]>([]);
+    const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
+    const [showNewCollectionModal, setShowNewCollectionModal] = useState(false);
+    const [newCollectionName, setNewCollectionName] = useState('');
+    const [collectionTargetBook, setCollectionTargetBook] = useState<UIBook | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const { getAnnotations } = useBookStore();
@@ -175,12 +198,22 @@ export function Library() {
         };
     }, [activeTab]);
 
+    const loadCollections = useCallback(async () => {
+        try {
+            const res = await fetchCollections();
+            setCollections(res.collections || []);
+        } catch (err) {
+            console.warn('Failed to load collections:', err);
+        }
+    }, []);
+
     useEffect(() => {
         loadBooks();
+        loadCollections();
         if (activeTab === 'processing') {
             loadProcessingJobs();
         }
-    }, [loadProcessingJobs, activeTab]);
+    }, [loadProcessingJobs, loadCollections, activeTab]);
 
     const loadBooks = async () => {
         try {
@@ -201,6 +234,7 @@ export function Library() {
         }
     };
 
+    const activeCollection = collections.find(c => c.id === activeCollectionId) || null;
     const filteredBooks = books.filter(book => {
         const matchesSearch = book.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
             book.author?.toLowerCase().includes(searchQuery.toLowerCase());
@@ -210,8 +244,48 @@ export function Library() {
                 filter === 'recent' ? new Date(book.lastOpened) > new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) :
                     book.fileType === filter;
 
-        return matchesSearch && matchesFilter;
+        const matchesCollection = activeCollection ? activeCollection.book_ids.includes(book.id) : true;
+
+        return matchesSearch && matchesFilter && matchesCollection;
     });
+
+    const handleCreateCollection = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const name = newCollectionName.trim();
+        if (!name) return;
+        try {
+            await createCollection({ name });
+            setNewCollectionName('');
+            setShowNewCollectionModal(false);
+            await loadCollections();
+        } catch (err) {
+            console.error('Failed to create collection:', err);
+        }
+    };
+
+    const handleDeleteCollection = async (e: React.MouseEvent, id: string) => {
+        e.stopPropagation();
+        try {
+            await deleteCollection(id);
+            if (activeCollectionId === id) setActiveCollectionId(null);
+            await loadCollections();
+        } catch (err) {
+            console.error('Failed to delete collection:', err);
+        }
+    };
+
+    const handleToggleBookInCollection = async (collection: Collection, bookId: string) => {
+        try {
+            if (collection.book_ids.includes(bookId)) {
+                await removeBookFromCollection(collection.id, bookId);
+            } else {
+                await addBooksToCollection(collection.id, [bookId]);
+            }
+            await loadCollections();
+        } catch (err) {
+            console.error('Failed to update collection membership:', err);
+        }
+    };
 
     // Get books with highlights
     const booksWithHighlights = books
@@ -529,6 +603,53 @@ export function Library() {
                 <div className="flex-1 overflow-y-auto p-6 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
                     {activeTab === 'library' && (
                         <>
+                            <ReadingHeatmap />
+
+                            {/* Collections Filter Bar */}
+                            {books.length > 0 && (
+                                <div className="mb-4 flex flex-wrap items-center gap-1.5">
+                                    <button
+                                        onClick={() => setActiveCollectionId(null)}
+                                        className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${activeCollectionId === null
+                                            ? 'bg-primary text-primary-foreground border-primary'
+                                            : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                            }`}
+                                    >
+                                        All Books ({books.length})
+                                    </button>
+                                    {collections.map((col) => (
+                                        <div
+                                            key={col.id}
+                                            onClick={() => setActiveCollectionId(col.id === activeCollectionId ? null : col.id)}
+                                            className={`group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer transition-colors ${activeCollectionId === col.id
+                                                ? 'bg-primary text-primary-foreground border-primary'
+                                                : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                                }`}
+                                        >
+                                            <FiFolder className="w-3 h-3 shrink-0" />
+                                            <span>{col.name}</span>
+                                            <span className="opacity-70">({col.book_count})</span>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => handleDeleteCollection(e, col.id)}
+                                                className="ml-0.5 opacity-0 group-hover:opacity-80 hover:!opacity-100 transition-opacity"
+                                                title={`Delete "${col.name}"`}
+                                            >
+                                                <FiX className="w-3 h-3" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowNewCollectionModal(true)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors"
+                                    >
+                                        <FiPlus className="w-3 h-3" />
+                                        New Collection
+                                    </button>
+                                </div>
+                            )}
+
                             {(books.length === 0 || isDragging) && (
                                 <div
                                     onClick={triggerFilePicker}
@@ -562,6 +683,10 @@ export function Library() {
                                                 book={book}
                                                 onOpen={handleOpenBook}
                                                 onDelete={handleDeleteBook}
+                                                onManageCollections={(e, b) => {
+                                                    e.stopPropagation();
+                                                    setCollectionTargetBook(b);
+                                                }}
                                             />
                                         ) : (
                                             <BookCardList
@@ -611,6 +736,84 @@ export function Library() {
                 onChange={handleFileChange}
                 className="hidden"
             />
+
+            {/* New Collection Modal */}
+            {showNewCollectionModal && (
+                <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4" onClick={() => setShowNewCollectionModal(false)}>
+                    <div className="bg-background border border-border rounded-xl p-6 max-w-sm w-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between mb-4">
+                            <h2 className="text-base font-semibold flex items-center gap-2">
+                                <FiFolder className="w-4 h-4" />
+                                New Collection
+                            </h2>
+                            <button onClick={() => setShowNewCollectionModal(false)} className="p-1.5 hover:bg-muted rounded-lg">
+                                <FiX className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <form onSubmit={handleCreateCollection} className="space-y-4">
+                            <input
+                                type="text"
+                                required
+                                autoFocus
+                                placeholder="e.g. AI Research, Philosophy..."
+                                value={newCollectionName}
+                                onChange={(e) => setNewCollectionName(e.target.value)}
+                                className="w-full px-3 py-2 text-sm bg-muted/30 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50"
+                            />
+                            <div className="flex justify-end gap-2">
+                                <button type="button" onClick={() => setShowNewCollectionModal(false)} className="px-3 py-1.5 text-xs rounded-md border border-border hover:bg-muted/40">
+                                    Cancel
+                                </button>
+                                <button type="submit" className="px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:opacity-90">
+                                    Create
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Add Book to Collections Modal */}
+            {collectionTargetBook && (
+                <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4" onClick={() => setCollectionTargetBook(null)}>
+                    <div className="bg-background border border-border rounded-xl p-5 max-w-sm w-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between mb-3">
+                            <h2 className="text-sm font-semibold truncate pr-2">
+                                Collections for “{collectionTargetBook.title}”
+                            </h2>
+                            <button onClick={() => setCollectionTargetBook(null)} className="p-1.5 hover:bg-muted rounded-lg">
+                                <FiX className="w-4 h-4" />
+                            </button>
+                        </div>
+                        {collections.length === 0 ? (
+                            <p className="text-xs text-muted-foreground py-3">
+                                No collections yet. Create one using the <strong>+ New Collection</strong> button above your books.
+                            </p>
+                        ) : (
+                            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                                {collections.map((col) => {
+                                    const checked = col.book_ids.includes(collectionTargetBook.id);
+                                    return (
+                                        <label
+                                            key={col.id}
+                                            className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-muted/40 cursor-pointer text-sm"
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                checked={checked}
+                                                onChange={() => handleToggleBookInCollection(col, collectionTargetBook.id)}
+                                                className="accent-primary"
+                                            />
+                                            <FiFolder className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                                            <span className="truncate flex-1">{col.name}</span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* Import from URL Dialog */}
             {showUrlModal && (
@@ -726,11 +929,13 @@ function FilterButton({
 function BookCardGrid({
     book,
     onOpen,
-    onDelete
+    onDelete,
+    onManageCollections
 }: {
     book: UIBook;
     onOpen: (id: string) => void;
     onDelete: (e: React.MouseEvent, id: string) => void;
+    onManageCollections?: (e: React.MouseEvent, book: UIBook) => void;
 }) {
     return (
         <div
@@ -739,8 +944,17 @@ function BookCardGrid({
         >
             <div className="border border-border rounded-lg overflow-hidden hover:border-border/80 hover:bg-muted/10 transition-colors bg-background">
                 {/* Cover Image */}
-                {/* Cover Image */}
                 <div className={`bg-muted border-b border-border relative ${!book.coverImage ? 'aspect-[2/3]' : ''}`}>
+                    {onManageCollections && (
+                        <button
+                            type="button"
+                            onClick={(e) => onManageCollections(e, book)}
+                            className="absolute top-1.5 right-1.5 z-10 p-1 rounded-md bg-background/85 backdrop-blur border border-border text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+                            title="Add to collection"
+                        >
+                            <FiFolder className="w-3 h-3" />
+                        </button>
+                    )}
                     {book.coverImage ? (
                         <img
                             src={book.coverImage}

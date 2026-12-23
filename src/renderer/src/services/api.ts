@@ -373,6 +373,113 @@ export async function updateChatSession(sessionId: string, title: string) {
     return response.json();
 }
 
+export interface Collection {
+    id: string;
+    name: string;
+    description: string;
+    color: string;
+    book_count: number;
+    book_ids: string[];
+    created_at: string;
+    updated_at: string;
+}
+
+export async function fetchCollections(): Promise<{ collections: Collection[] }> {
+    const response = await fetchWithAuth('/collections');
+    if (!response.ok) throw new Error('Failed to fetch collections');
+    return response.json();
+}
+
+export async function createCollection(data: { name: string; description?: string; color?: string }): Promise<Collection> {
+    const response = await fetchWithAuth('/collections', {
+        method: 'POST',
+        body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error('Failed to create collection');
+    return response.json();
+}
+
+export async function updateCollection(id: string, data: { name?: string; description?: string; color?: string }): Promise<Collection> {
+    const response = await fetchWithAuth(`/collections/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error('Failed to update collection');
+    return response.json();
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+    const response = await fetchWithAuth(`/collections/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+    });
+    if (!response.ok) throw new Error('Failed to delete collection');
+}
+
+export async function addBooksToCollection(collectionId: string, bookIds: string[]): Promise<void> {
+    const response = await fetchWithAuth(`/collections/${encodeURIComponent(collectionId)}/books`, {
+        method: 'POST',
+        body: JSON.stringify({ book_ids: bookIds }),
+    });
+    if (!response.ok) throw new Error('Failed to add books to collection');
+}
+
+export async function removeBookFromCollection(collectionId: string, bookId: string): Promise<void> {
+    const response = await fetchWithAuth(`/collections/${encodeURIComponent(collectionId)}/books/${encodeURIComponent(bookId)}`, {
+        method: 'DELETE',
+    });
+    if (!response.ok) throw new Error('Failed to remove book from collection');
+}
+
+export interface HeatmapDay {
+    day: string;
+    duration_seconds: number;
+    books_count: number;
+}
+
+export interface HeatmapStats {
+    days: HeatmapDay[];
+    total_seconds: number;
+    current_streak: number;
+    longest_streak: number;
+}
+
+export async function recordReadingSession(data: {
+    book_id: string;
+    started_at: string;
+    ended_at: string;
+    duration_seconds: number;
+    day: string;
+}): Promise<void> {
+    const response = await fetchWithAuth('/reading-sessions', {
+        method: 'POST',
+        body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error('Failed to record reading session');
+}
+
+export async function fetchReadingHeatmap(days = 365): Promise<HeatmapStats> {
+    const response = await fetchWithAuth(`/stats/heatmap?days=${days}`);
+    if (!response.ok) throw new Error('Failed to fetch reading heatmap');
+    return response.json();
+}
+
+export interface BookReadingStats {
+    book_id: string;
+    progress_percent: number;
+    total_words: number;
+    remaining_words: number;
+    total_seconds: number;
+    user_wpm: number;
+    is_personalized: boolean;
+    estimated_minutes_left: number | null;
+}
+
+export async function fetchBookStats(bookId: string): Promise<BookReadingStats> {
+    const response = await fetchWithAuth(`/books/${encodeURIComponent(bookId)}/stats`);
+    if (!response.ok) throw new Error('Failed to fetch book stats');
+    return response.json();
+}
+
 // Alias for compatibility/completeness if needed
 export const sendChatMessage = async (_bookId: string, _message: string, _context?: any) => {
     // This signature is problematic because we need sessionId.
