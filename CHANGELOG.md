@@ -2,6 +2,16 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.4] - 2026-12-23
+
+### Added
+- **Collections**: custom shelves/folders (`collections` + many-to-many `collection_books` SQLite tables with cascading deletes), full CRUD & membership API routes, **Collections** filter pills, **+ New Collection** modal, and **Add to collection** folder button on book cards (#100, #103).
+- **Reading Activity Heatmap & Streaks**: `reading_sessions` SQLite table, focus/blur/visibility/2.5-min idle-aware active reading timer in `BookReader`, `GET /stats/heatmap?days=365` with current & longest streak stats, and a compact collapsible 52-week `<ReadingHeatmap />` strip at the top of the Library (#101, #103).
+- **Estimated Time Left to Finish**: `GET /books/:id/stats` computing personalized WPM (clamped to `100–600 WPM`, falling back to `250 WPM` until ≥10 active minutes are logged) with a subtle `~Xh Ym left` pill in `BookReader` (#102, #103).
+
+### Contributors
+- @thlurte — Collections, reading activity heatmap, and time-left estimate (#100, #101, #102, #103)
+
 ## [0.3.3] - 2026-12-23
 
 ### Fixed
