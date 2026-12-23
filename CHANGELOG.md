@@ -2,6 +2,14 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.3] - 2026-12-23
+
+### Fixed
+- **Packaged Linux `sharp` / `libvips` Load Error**: added `node_modules/@img/**/*` to `build.asarUnpack` in `package.json` so `libvips-cpp.so` is unpacked from `app.asar` and book upload/indexing works on `.AppImage`, `.deb`, and `.pacman` builds (#96).
+
+### Contributors
+- @thlurte — Fix `asarUnpack` for `@img` native binaries (#96)
+
 ## [0.3.2] - 2026-12-23
 
 ### Fixed
