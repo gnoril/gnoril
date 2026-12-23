@@ -2,6 +2,17 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.6] - 2026-12-23
+
+### Fixed
+- **EPUB Reading Position Jump on Chat Sidebar Open**: removed `annotations` from the `applyStyleSettings` effect dependency array in `EpubReader` so mounting `ChatSidebar` no longer triggers an unanchored `rendition.resize()`, applied themes before resizing with `currentCfiRef`, and ensured the sidebar resize effect explicitly restores `anchorCfi` even if `manager._stageSize` already matched (#110).
+
+### Changed
+- **Minimal Left Navigation Sidebar**: removed the horizontal borders below the Gnoril logo and above the bottom Upload/Settings section across `Library`, `GlobalChatPage`, and `SettingsPage` (#110).
+
+### Contributors
+- @thlurte — Fix EPUB sidebar resize race and streamline left sidebar dividers (#110)
+
 ## [0.3.5] - 2026-12-23
 
 ### Changed
