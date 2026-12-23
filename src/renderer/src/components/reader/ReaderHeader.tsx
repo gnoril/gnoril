@@ -82,7 +82,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                             {subtitle || 'Table of Contents'}
                         </span>
                         {progress !== undefined && progress > 0 && (
-                            <span className="text-foreground font-mono text-[10px] shrink-0">{progress}%</span>
+                            <span className="text-foreground font-mono text-[10px] shrink-0">{Math.round(progress)}%</span>
                         )}
                     </div>
                 </div>

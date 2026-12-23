@@ -2,6 +2,19 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.5] - 2026-12-23
+
+### Changed
+- **Reading Heatmap Wide-Screen Layout**: centered the 52-week `<ReadingHeatmap />` grid with `12×12px` cells in a two-column layout alongside a dedicated right-hand stats panel (Total, Streak, Best) and `Less → More` color legend on wide screens (#106).
+
+### Fixed
+- **Preserve Reading Position on Chat Sidebar Toggle & Resize**: prevented `loadBookData` from overwriting in-memory/unsaved debounced reading progress when `ChatSidebar` mounts, removed duplicate sync effects in `EpubReader`, and locked the pre-resize CFI across sidebar transitions & drag-resizing (#107).
+- **EPUB Iframe Focus & Activity Tracking**: switched active-time focus detection to `!document.hidden && document.hasFocus()` so clicking inside the EPUB iframe no longer falsely pauses the timer, and hooked iframe `pointerdown`/`keydown`/`wheel`/`scroll` events into idle reset (#107).
+- **Accurate Personalized Reading Pace & Time Left**: added `start_progress` / `end_progress` columns to `reading_sessions` (with safe SQLite migration), computed personalized WPM strictly from forward non-jump session deltas with 2-decimal progress precision, prevented EPUB `0%` progress overwrites before `locations.generate(1000)` finishes, and stripped consecutive 120-char chunk overlaps when computing book word count (#107).
+
+### Contributors
+- @thlurte — Centered heatmap layout, sidebar position preservation, and reading-pace accuracy fixes (#106, #107)
+
 ## [0.3.4] - 2026-12-23
 
 ### Added

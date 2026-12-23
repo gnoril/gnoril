@@ -39,6 +39,7 @@ interface EpubReaderProps {
     onCloseSidebar?: () => void;
     onChatSessionChange?: (sessionId: string) => void;
     onProgressChange?: (progress: number) => void;
+    onUserActivity?: () => void;
 }
 
 interface Selection {
@@ -60,7 +61,8 @@ export default function EpubReader({
     onOpenHighlights: _onOpenHighlights,
     onCloseSidebar,
     onChatSessionChange: _onChatSessionChange,
-    onProgressChange
+    onProgressChange,
+    onUserActivity
 }: EpubReaderProps) {
     const viewerRef = useRef<HTMLDivElement>(null);
     const [_book, setBook] = useState<Book | null>(null);
@@ -130,6 +132,10 @@ export default function EpubReader({
     useEffect(() => {
         onCloseRef.current = onClose;
     }, [onClose]);
+    const onUserActivityRef = useRef(onUserActivity);
+    useEffect(() => {
+        onUserActivityRef.current = onUserActivity;
+    }, [onUserActivity]);
 
     // Zustand store hooks for persistence
     const {
@@ -156,6 +162,10 @@ export default function EpubReader({
     const lastSyncedCfi = useRef<string | null>(null);
     const pendingUpdateCfi = useRef<string | null>(null); // To block stale remote updates after local nav
     const lastProcessedCfi = useRef<string | null>(null); // To detect actual store updates vs re-renders
+    const currentCfiRef = useRef<string | null>(null);
+    const isResizingLayoutRef = useRef<boolean>(false);
+    const resizeAnchorCfiRef = useRef<string | null>(null);
+    const prevLayoutRef = useRef<{ isChatOpen: boolean; sidebarWidth: number } | null>(null);
 
     // Reset restoration state when switching books (IGNORE data changes to prevent resets)
     useEffect(() => {
@@ -163,6 +173,10 @@ export default function EpubReader({
         lastSyncedCfi.current = null;
         pendingUpdateCfi.current = null;
         lastProcessedCfi.current = null;
+        currentCfiRef.current = null;
+        isResizingLayoutRef.current = false;
+        resizeAnchorCfiRef.current = null;
+        prevLayoutRef.current = null;
     }, [bookId]);
 
     // Reactive restoration effect for late-arriving data (Initial Load)
@@ -171,6 +185,10 @@ export default function EpubReader({
             console.log('Restoring EPUB progress via sync:', storedProgress.currentCfi);
             lastSyncedCfi.current = storedProgress.currentCfi;
             lastProcessedCfi.current = storedProgress.currentCfi;
+            currentCfiRef.current = storedProgress.currentCfi;
+            if (typeof storedProgress.progressPercent === 'number' && storedProgress.progressPercent > 0) {
+                setProgress(storedProgress.progressPercent);
+            }
             rendition.display(storedProgress.currentCfi);
             setHasRestored(true);
         } else if (rendition && storedProgress && !hasRestored) {
@@ -913,16 +931,32 @@ export default function EpubReader({
             console.warn("Failed to load TOC", err);
         });
 
-        // Generate locations for progress tracking
-        (newBook as any).ready.then(() => {
-            (newBook as any).locations.generate(1000);
-        }).catch((err: any) => {
-            console.warn("Failed to generate locations", err);
-        });
-
         let renderedBookId = bookId;
         let highlightRenderTimer: ReturnType<typeof setTimeout> | undefined;
         let disposed = false;
+
+        // Generate locations for progress tracking and backfill percentage once ready
+        (newBook as any).ready.then(() => {
+            return (newBook as any).locations.generate(1000);
+        }).then(() => {
+            if (disposed) return;
+            const cfi = currentCfiRef.current || (newRendition.location as any)?.start?.cfi;
+            if (cfi && (newBook as any).locations.length() > 0) {
+                const percentage = (newBook as any).locations.percentageFromCfi(cfi);
+                if (typeof percentage === 'number' && !Number.isNaN(percentage)) {
+                    const computed = Number((percentage * 100).toFixed(2));
+                    const storeBookId = bookId || bookKeyRef.current;
+                    if (storeBookId) {
+                        pendingUpdateCfi.current = cfi;
+                        updateReadingProgress(storeBookId, cfi, undefined, computed);
+                    }
+                    setProgress(computed);
+                    onProgressChange?.(computed);
+                }
+            }
+        }).catch((err: any) => {
+            console.warn("Failed to generate locations", err);
+        });
 
         newBook.loaded.metadata.then((meta) => {
             if (disposed) return;
@@ -991,13 +1025,26 @@ export default function EpubReader({
         }
 
         newRendition.on('relocated', (location: any) => {
-            // 1. Calculate progress percentage
-            let currentProgress = 0;
-            if (location.start.percentage) {
-                currentProgress = Math.round(location.start.percentage * 100);
+            // Ignore intermediate reflow relocations while the sidebar is opening/closing/resizing
+            if (isResizingLayoutRef.current) {
+                return;
+            }
+
+            if (location?.start?.cfi) {
+                currentCfiRef.current = location.start.cfi;
+            }
+
+            // 1. Calculate progress percentage (2-decimal precision for accurate reading-pace deltas).
+            // Leave undefined when locations haven't finished generating yet so we don't clobber
+            // saved progress with 0%.
+            let computedProgress: number | undefined;
+            if (typeof location.start.percentage === 'number' && location.start.percentage > 0) {
+                computedProgress = Number((location.start.percentage * 100).toFixed(2));
             } else if ((newBook as any).locations.length() > 0 && location.start.cfi) {
                 const percentage = (newBook as any).locations.percentageFromCfi(location.start.cfi);
-                currentProgress = Math.round(percentage * 100);
+                if (typeof percentage === 'number' && !Number.isNaN(percentage)) {
+                    computedProgress = Number((percentage * 100).toFixed(2));
+                }
             }
 
             // 2. Update Store & Backend with CFI and Percentage
@@ -1006,13 +1053,15 @@ export default function EpubReader({
                 // Set pending BEFORE store update to prevent Live Sync from reacting to our own change
                 pendingUpdateCfi.current = location.start.cfi;
 
-                updateReadingProgress(storeBookId, location.start.cfi, undefined, currentProgress);
+                updateReadingProgress(storeBookId, location.start.cfi, undefined, computedProgress);
                 localStorage.setItem(bookKeyRef.current, location.start.cfi);
             }
 
-            // 3. Update Local UI State
-            setProgress(currentProgress);
-            onProgressChange?.(currentProgress);
+            // 3. Update Local UI State (only when we have a real percentage)
+            if (computedProgress !== undefined) {
+                setProgress(computedProgress);
+                onProgressChange?.(computedProgress);
+            }
 
             // 4. Update Chapter Info
             if (location.start.index !== undefined) {
@@ -1074,9 +1123,22 @@ export default function EpubReader({
             }
         });
 
-        // Register hook to handle content (images and links)
+        // Register hook to handle content (images, links, and iframe user activity)
         (newRendition as any).hooks.content.register((contents: any) => {
             const doc = contents.document;
+            const win = contents.window;
+
+            const notifyActivity = () => onUserActivityRef.current?.();
+            if (doc) {
+                doc.addEventListener('pointerdown', notifyActivity, { passive: true });
+                doc.addEventListener('keydown', notifyActivity, { passive: true });
+                doc.addEventListener('wheel', notifyActivity, { passive: true });
+                doc.addEventListener('scroll', notifyActivity, { passive: true });
+            }
+            if (win) {
+                win.addEventListener('scroll', notifyActivity, { passive: true });
+                win.addEventListener('wheel', notifyActivity, { passive: true });
+            }
 
             // Handle Links
             const links = doc.querySelectorAll('a');
@@ -1138,6 +1200,7 @@ export default function EpubReader({
         });
 
         newRendition.on('click', () => {
+            onUserActivityRef.current?.();
             setSelection(null);
             setActiveAnnotation(null);
         });
@@ -1167,58 +1230,6 @@ export default function EpubReader({
             }
         };
     }, [bookId, data, settings.flow, settings.spread, renderHighlightUnderlays, storeGetAnnotations]);
-
-    // Reset restoration state when switching books
-    useEffect(() => {
-        setHasRestored(false);
-    }, [bookId, data]);
-
-    // Reactive restoration effect for late-arriving data (Initial Load)
-    useEffect(() => {
-        if (rendition && storedProgress?.currentCfi && !hasRestored) {
-            console.log('Restoring EPUB progress via sync:', storedProgress.currentCfi);
-            rendition.display(storedProgress.currentCfi);
-            setHasRestored(true);
-        } else if (rendition && storedProgress && !hasRestored) {
-            setHasRestored(true);
-        }
-    }, [rendition, storedProgress, hasRestored]);
-
-    // Live Sync: React to remote progress updates (After Initial Load)
-    // Use timestamp-based filtering to prevent feedback loops:
-    // - After local navigation, ignore remote syncs for 5 seconds
-    // - This allows your navigation to "settle" before accepting remote updates
-    useEffect(() => {
-        console.log('[Live Sync] Effect triggered:', {
-            hasRendition: !!rendition,
-            hasRestored,
-            storedCfi: storedProgress?.currentCfi,
-            pendingCfi: pendingUpdateCfi.current
-        });
-
-        if (!rendition || !hasRestored || !storedProgress?.currentCfi) {
-            console.log('[Live Sync] Early return - missing prerequisites');
-            return;
-        }
-
-        // Skip if we recently navigated locally (prevents feedback loops)
-        if (pendingUpdateCfi.current) {
-            console.log('[Live Sync] Skipping - pending local navigation:', pendingUpdateCfi.current);
-            return;
-        }
-
-        // Get current location safely
-        const currentLocation = rendition.location?.start?.cfi;
-        console.log('[Live Sync] Comparing:', { currentLocation, storedCfi: storedProgress.currentCfi });
-
-        // Only sync if the stored CFI is different from where we currently are
-        if (currentLocation && storedProgress.currentCfi !== currentLocation) {
-            console.log('[Live Sync] Syncing EPUB from remote:', storedProgress.currentCfi);
-            rendition.display(storedProgress.currentCfi);
-        } else {
-            console.log('[Live Sync] No sync needed - already at stored location');
-        }
-    }, [rendition, hasRestored, storedProgress]);
 
     useEffect(() => {
         if (rendition) {
@@ -1293,19 +1304,42 @@ export default function EpubReader({
     };
 
     useEffect(() => {
-        if (rendition) {
-            const timer = setTimeout(() => {
-                try {
-                    // Check if rendition and its manager are ready before resizing
-                    if ((rendition as any).manager) {
-                        rendition.resize();
-                    }
-                } catch (e) {
-                    console.warn('Resize failed:', e);
-                }
-            }, 300);
-            return () => clearTimeout(timer);
+        if (!rendition) return;
+
+        // Skip initial mount; only resize when sidebar visibility or width actually changes
+        if (!prevLayoutRef.current) {
+            prevLayoutRef.current = { isChatOpen, sidebarWidth };
+            return;
         }
+        if (
+            prevLayoutRef.current.isChatOpen === isChatOpen &&
+            prevLayoutRef.current.sidebarWidth === sidebarWidth
+        ) {
+            return;
+        }
+        prevLayoutRef.current = { isChatOpen, sidebarWidth };
+
+        // Lock the pre-resize CFI across the CSS transition / drag-resize sequence
+        if (!isResizingLayoutRef.current) {
+            resizeAnchorCfiRef.current =
+                currentCfiRef.current || (rendition.location as any)?.start?.cfi || null;
+            isResizingLayoutRef.current = true;
+        }
+
+        const timer = setTimeout(() => {
+            const anchorCfi = resizeAnchorCfiRef.current;
+            isResizingLayoutRef.current = false;
+            resizeAnchorCfiRef.current = null;
+            try {
+                if ((rendition as any).manager) {
+                    (rendition as any).resize(undefined, undefined, anchorCfi || undefined);
+                }
+            } catch (e) {
+                console.warn('Resize failed:', e);
+            }
+        }, 320);
+
+        return () => clearTimeout(timer);
     }, [isChatOpen, rendition, sidebarWidth]);
 
     return (

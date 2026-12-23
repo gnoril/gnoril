@@ -408,8 +408,8 @@ export default function PdfReader({
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [numPages]); // numPages dependency for bounds check implicitly handled by setters
 
-    // Progress calc needed for effect below
-    const progress = numPages > 0 ? Math.round((currentPage / numPages) * 100) : 0;
+    // Progress calc needed for effect below (2-decimal precision for accurate reading-pace deltas)
+    const progress = numPages > 0 ? Number(((currentPage / numPages) * 100).toFixed(2)) : 0;
 
 
     // Report progress changes via REST store

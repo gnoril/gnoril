@@ -435,25 +435,73 @@ export async function startLocalServer(): Promise<number> {
           const progressPercent = Math.max(0, Math.min(100, Number(prog?.progress_percent || 0)));
 
           const chunkRows = db
-            .prepare(`SELECT text FROM chunks WHERE book_id = ?`)
+            .prepare(`SELECT text FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
             .all(bookId) as { text: string }[];
           let totalWords = 0;
+          let prevText = '';
           for (const row of chunkRows) {
             const trimmed = (row.text || '').trim();
-            if (trimmed) totalWords += trimmed.split(/\s+/).length;
+            if (!trimmed) continue;
+            // Strip exact suffix-prefix overlap produced by chunkSections(targetChars=850, overlapChars=120)
+            let uniqueText = trimmed;
+            if (prevText) {
+              const maxCheck = Math.min(prevText.length, trimmed.length, 160);
+              for (let len = maxCheck; len >= 20; len--) {
+                if (prevText.endsWith(trimmed.slice(0, len))) {
+                  uniqueText = trimmed.slice(len).trimStart();
+                  break;
+                }
+              }
+            }
+            if (uniqueText) {
+              totalWords += uniqueText.split(/\s+/).length;
+            }
+            prevText = trimmed;
           }
 
-          const sessRow = db
-            .prepare(`SELECT COALESCE(SUM(duration_seconds), 0) as total_seconds FROM reading_sessions WHERE book_id = ?`)
-            .get(bookId) as { total_seconds: number };
-          const totalSeconds = Number(sessRow?.total_seconds || 0);
-          const totalMinutes = totalSeconds / 60;
+          const sessRows = db
+            .prepare(
+              `SELECT duration_seconds, start_progress, end_progress FROM reading_sessions WHERE book_id = ?`
+            )
+            .all(bookId) as {
+              duration_seconds: number;
+              start_progress: number | null;
+              end_progress: number | null;
+            }[];
+
+          let totalSeconds = 0;
+          let validPaceSeconds = 0;
+          let validPaceWords = 0;
+          for (const row of sessRows) {
+            const dur = Math.max(0, Number(row.duration_seconds || 0));
+            totalSeconds += dur;
+            if (
+              dur > 0 &&
+              row.start_progress !== null &&
+              row.start_progress !== undefined &&
+              row.end_progress !== null &&
+              row.end_progress !== undefined
+            ) {
+              const deltaPct = Number(row.end_progress) - Number(row.start_progress);
+              // Ignore backward jumps (e.g., jumping back to re-read or check a citation)
+              if (deltaPct < 0) continue;
+              const sessionWords = totalWords * (deltaPct / 100);
+              // Ignore forward TOC / citation skips (> 2,500 words in a short window or > 1,000 WPM sustained)
+              const maxPlausibleWords = Math.max(2500, (dur / 60) * 1000);
+              if (sessionWords > maxPlausibleWords) continue;
+              validPaceSeconds += dur;
+              validPaceWords += sessionWords;
+            }
+          }
+
           const wordsRead = Math.round(totalWords * (progressPercent / 100));
           const remainingWords = Math.max(0, totalWords - wordsRead);
 
-          // Use personalized WPM once >= 10 active minutes and > 0 words read, else 250 WPM
+          // Use personalized WPM once >= 10 active minutes of delta-tracked reading and > 0 words covered, else 250 WPM
           const DEFAULT_WPM = 250;
-          const rawWpm = totalMinutes >= 10 && wordsRead > 0 ? wordsRead / totalMinutes : DEFAULT_WPM;
+          const validPaceMinutes = validPaceSeconds / 60;
+          const isPersonalized = validPaceMinutes >= 10 && validPaceWords > 0;
+          const rawWpm = isPersonalized ? validPaceWords / validPaceMinutes : DEFAULT_WPM;
           const userWpm = Math.round(Math.min(600, Math.max(100, rawWpm)));
           const estimatedMinutesLeft = totalWords > 0 ? Math.round(remainingWords / userWpm) : null;
 
@@ -464,7 +512,7 @@ export async function startLocalServer(): Promise<number> {
             remaining_words: remainingWords,
             total_seconds: totalSeconds,
             user_wpm: userWpm,
-            is_personalized: totalMinutes >= 10 && wordsRead > 0,
+            is_personalized: isPersonalized,
             estimated_minutes_left: estimatedMinutesLeft,
           });
         }
@@ -760,10 +808,25 @@ export async function startLocalServer(): Promise<number> {
         }
         const id = crypto.randomUUID();
         const nowIso = new Date().toISOString();
+        const parseProgress = (v: unknown): number | null => {
+          if (v === null || v === undefined || v === '') return null;
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : null;
+        };
+        const startProgress = parseProgress(body.start_progress);
+        const endProgress = parseProgress(body.end_progress);
         db.prepare(
-          `INSERT INTO reading_sessions (id, book_id, started_at, ended_at, duration_seconds, day) VALUES (?, ?, ?, ?, ?, ?)`
-        ).run(id, bookId, String(body.started_at || nowIso), String(body.ended_at || nowIso), duration, day);
-        return sendJson(req, res, 201, { id, book_id: bookId, duration_seconds: duration, day });
+          `INSERT INTO reading_sessions (id, book_id, started_at, ended_at, duration_seconds, day, start_progress, end_progress)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(id, bookId, String(body.started_at || nowIso), String(body.ended_at || nowIso), duration, day, startProgress, endProgress);
+        return sendJson(req, res, 201, {
+          id,
+          book_id: bookId,
+          duration_seconds: duration,
+          day,
+          start_progress: startProgress,
+          end_progress: endProgress,
+        });
       }
 
       if (req.method === 'GET' && pathname === '/stats/heatmap') {
