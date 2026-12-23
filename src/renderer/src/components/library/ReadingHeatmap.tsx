@@ -122,19 +122,58 @@ export function ReadingHeatmap() {
             </div>
 
             {!collapsed && (
-                <div className="mt-3 overflow-x-auto pb-1">
-                    <div className="inline-flex gap-[3px]">
-                        {weeks.map((week, wIdx) => (
-                            <div key={wIdx} className="flex flex-col gap-[3px]">
-                                {week.map((cell) => (
-                                    <div
-                                        key={cell.day}
-                                        title={`${cell.day}: ${formatDuration(cell.seconds)}${cell.books > 0 ? ` (${cell.books} book${cell.books === 1 ? '' : 's'})` : ''}`}
-                                        className={`w-[10px] h-[10px] rounded-[2px] transition-colors ${intensityClass(cell.seconds)}`}
-                                    />
+                <div className="mt-3 flex flex-col lg:flex-row lg:items-center gap-4">
+                    <div className="flex-1 min-w-0 overflow-x-auto pb-1">
+                        <div className="flex items-center justify-center min-w-max">
+                            <div className="inline-flex gap-[3px]">
+                                {weeks.map((week, wIdx) => (
+                                    <div key={wIdx} className="flex flex-col gap-[3px]">
+                                        {week.map((cell) => (
+                                            <div
+                                                key={cell.day}
+                                                title={`${cell.day}: ${formatDuration(cell.seconds)}${cell.books > 0 ? ` (${cell.books} book${cell.books === 1 ? '' : 's'})` : ''}`}
+                                                className={`w-[12px] h-[12px] rounded-[2px] transition-colors ${intensityClass(cell.seconds)}`}
+                                            />
+                                        ))}
+                                    </div>
                                 ))}
                             </div>
-                        ))}
+                        </div>
+                    </div>
+
+                    <div className="lg:w-44 lg:shrink-0 lg:border-l lg:border-border lg:pl-4 flex flex-row lg:flex-col flex-wrap items-center lg:items-stretch justify-between lg:justify-center gap-3 text-xs">
+                        <div className="flex flex-row lg:flex-col gap-4 lg:gap-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                    <FiClock className="w-3.5 h-3.5" />
+                                    Total
+                                </span>
+                                <span className="font-semibold text-foreground/90">{totalLabel}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                    <FiTrendingUp className="w-3.5 h-3.5" />
+                                    Streak
+                                </span>
+                                <span className="font-semibold text-foreground/90">{currentStreak}d</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-muted-foreground">Best</span>
+                                <span className="font-semibold text-foreground/90">{longestStreak}d</span>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end lg:justify-between gap-1.5 pt-0 lg:pt-2 lg:border-t lg:border-border/60 text-[10px] text-muted-foreground">
+                            <span>Less</span>
+                            <div className="inline-flex items-center gap-[3px]">
+                                <span className="w-[10px] h-[10px] rounded-[2px] bg-muted/40" />
+                                <span className="w-[10px] h-[10px] rounded-[2px] bg-emerald-500/25" />
+                                <span className="w-[10px] h-[10px] rounded-[2px] bg-emerald-500/45" />
+                                <span className="w-[10px] h-[10px] rounded-[2px] bg-emerald-500/70" />
+                                <span className="w-[10px] h-[10px] rounded-[2px] bg-emerald-500" />
+                            </div>
+                            <span>More</span>
+                        </div>
                     </div>
                 </div>
             )}
