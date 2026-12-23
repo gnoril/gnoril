@@ -2,6 +2,19 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.2] - 2026-12-23
+
+### Fixed
+- **EPUB Exact Citation Navigation**: clicking an inline citation `[n]` or source badge in Book Chat now scrolls directly to and briefly highlights the exact cited passage inside the rendered EPUB chapter instead of landing at the start of the chapter (works on already-indexed EPUBs without re-ingesting) (#91, #93).
+- **Persist `last_opened_at` for Recent Books**: added `POST /books/:id/open` to record millisecond-precision open timestamps when a book loads in the reader, removed the timestamp write side-effect from metadata GETs, and added regression tests in `scripts/test-book-open.mjs` (#31, #90) — thanks to @zvxnz7!
+
+### Changed
+- Added `.github/CODEOWNERS`, `.github/labeler.yml`, and `actions/labeler@v5` PR triage workflow for automatic review requests and area labels (#92).
+
+### Contributors
+- @zvxnz7 — Persist book-open timestamps & regression tests (#90)
+- @thlurte — EPUB exact citation jump & PR triage automation (#92, #93)
+
 ## [0.3.1] - 2026-12-22
 
 ### Added
