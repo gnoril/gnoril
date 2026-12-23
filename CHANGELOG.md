@@ -2,6 +2,22 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.7] - 2026-12-23
+
+### Added
+- **Reading-Engineered Offline Typography**: bundled 7 SIL OFL 1.1 reading typefaces (`Literata`, `Newsreader`, `Source Serif 4`, `Charis SIL`, `Atkinson Hyperlegible Next`, `Lexend`, `iA Writer Quattro`) as lazy code-split `.woff2` chunks injected directly into `epub.js` iframes with `font-optical-sizing: auto` and a live-preview font picker in `ReaderSettings` (#117, #118).
+- **Higher Max Font Size & Shortcuts**: raised `ReaderSettings` font size ceiling from `200%` to `350%` and added `Cmd/Ctrl + = / - / 0` zoom shortcuts in `EpubReader` (#116, #118).
+- **Paragraph Indent & Spacing Controls**: added a **Remove Paragraph Indent** toggle (default on) and **Paragraph Spacing** slider (`0.0em–2.0em`, default `0.8em`) in `ReaderSettings` (#113, #118).
+
+### Changed
+- **Distraction-Free Hover Controls**: hid left/right page navigation buttons in `EpubReader` & `PdfReader` until nearby edge hover/focus (#114, #118) and auto-hid top-right `ReaderHeader` controls (TOC, Settings, Chat, Close) until hovering the header/top-right corner or when TOC/Chat is open (#115, #118).
+
+### Fixed
+- **EPUB Reading Position Drift on Sidebar Toggle & Book Reopen**: fixed the `epub.js` lifecycle race where `view.locationOf(targetCfi)` ran before `hooks.content` applied custom typography/fonts (causing `scrollLeft` to land pages earlier on reopen or sidebar resize), re-anchored cleanly inside `rendered` after `document.fonts.ready`, flushed pending progress immediately on reader unmount (`flushReadingProgress`), and fixed `flow: 'scrolled-doc'` → `'scrolled'` (#118).
+
+### Contributors
+- @thlurte — Reading-engineered fonts, 350% zoom, paragraph spacing, hover-only reader controls, and EPUB post-style re-anchoring (#113, #114, #115, #116, #117, #118)
+
 ## [0.3.6] - 2026-12-23
 
 ### Fixed
