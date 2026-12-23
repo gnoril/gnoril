@@ -43,7 +43,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
     className
 }) => {
     return (
-        <div className={`w-full flex justify-center items-center pt-4 pb-2 shrink-0 z-40 relative bg-background ${className}`}>
+        <div className={`group/header w-full flex justify-center items-center pt-4 pb-2 shrink-0 z-40 relative bg-background ${className}`}>
 
             {/* Left Controls (e.g. Zoom) */}
             {leftControls && (
@@ -88,8 +88,14 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                 </div>
             </div>
 
-            {/* Right Controls */}
-            <div className="absolute right-4 top-4 flex gap-2">
+            {/* Right Controls (revealed on header / top-right hover, focus, or when a panel is open) */}
+            <div
+                className={`absolute right-4 top-4 flex gap-2 transition-opacity duration-200 ${
+                    isChatOpen || isTocOpen
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover/header:opacity-100 hover:opacity-100 focus-within:opacity-100'
+                }`}
+            >
                 <TooltipProvider>
                     <Tooltip>
                         <TooltipTrigger asChild>

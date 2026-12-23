@@ -169,6 +169,7 @@ interface BookStore {
 
     // ============ Reading Progress ============
     updateReadingProgress: (bookId: string, cfi: string, scale?: number, progressPercent?: number) => void;
+    flushReadingProgress: (bookId: string) => void;
     getReadingProgress: (bookId: string) => { currentCfi: string; lastRead: number; scale?: number } | null;
 
     // ============ RSVP Progress ============
@@ -987,12 +988,28 @@ export const useBookStore = create<BookStore>((set, get) => ({
         // Debounce API call
         if (saveTimeouts[bookId]) clearTimeout(saveTimeouts[bookId]);
         saveTimeouts[bookId] = setTimeout(() => {
+            delete saveTimeouts[bookId];
             updateReadingProgressApi(bookId, {
                 current_cfi: cfi,
                 progress_percent: resolvedProgress ?? 0,
                 scale: resolvedScale || 1
             });
         }, 2000);
+    },
+
+    flushReadingProgress: (bookId) => {
+        if (saveTimeouts[bookId]) {
+            clearTimeout(saveTimeouts[bookId]);
+            delete saveTimeouts[bookId];
+            const prog = get().books[bookId]?.readingProgress;
+            if (prog?.currentCfi) {
+                void updateReadingProgressApi(bookId, {
+                    current_cfi: prog.currentCfi,
+                    progress_percent: prog.progressPercent ?? 0,
+                    scale: prog.scale || 1,
+                });
+            }
+        }
     },
 
     getReadingProgress: (bookId) => {

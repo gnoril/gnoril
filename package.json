@@ -16,6 +16,13 @@
     "dist": "electron-vite build && electron-builder"
   },
   "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
+    "@fontsource-variable/lexend": "^5.3.1",
+    "@fontsource-variable/literata": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
+    "@fontsource/charis-sil": "^5.3.1",
+    "@fontsource/ia-writer-quattro": "^5.3.1",
     "@huggingface/transformers": "^3.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@radix-ui/react-dialog": "^1.1.15",
