@@ -349,7 +349,7 @@ export function GlobalChatPage() {
             <style>{`.scrollbar-none::-webkit-scrollbar { display: none; } .scrollbar-none { scrollbar-width: none; -ms-overflow-style: none; }`}</style>
             {/* Left App Sidebar */}
             <aside className="w-[clamp(140px,14vw,220px)] border-r border-border bg-background flex flex-col shrink-0">
-                <div className="h-14 flex items-center justify-center border-b border-border px-4 gap-2.5">
+                <div className="h-14 flex items-center justify-center px-4 gap-2.5">
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"
@@ -438,7 +438,7 @@ export function GlobalChatPage() {
                     </div>
                 </nav>
 
-                <div className="p-2 border-t border-border">
+                <div className="p-2">
                     <button
                         onClick={() => navigate('/settings')}
                         className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
