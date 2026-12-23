@@ -428,6 +428,47 @@ export async function startLocalServer(): Promise<number> {
           return;
         }
 
+        if (sub === 'stats' && req.method === 'GET') {
+          const prog = db
+            .prepare(`SELECT progress_percent FROM reading_progress WHERE book_id = ?`)
+            .get(bookId) as { progress_percent?: number } | undefined;
+          const progressPercent = Math.max(0, Math.min(100, Number(prog?.progress_percent || 0)));
+
+          const chunkRows = db
+            .prepare(`SELECT text FROM chunks WHERE book_id = ?`)
+            .all(bookId) as { text: string }[];
+          let totalWords = 0;
+          for (const row of chunkRows) {
+            const trimmed = (row.text || '').trim();
+            if (trimmed) totalWords += trimmed.split(/\s+/).length;
+          }
+
+          const sessRow = db
+            .prepare(`SELECT COALESCE(SUM(duration_seconds), 0) as total_seconds FROM reading_sessions WHERE book_id = ?`)
+            .get(bookId) as { total_seconds: number };
+          const totalSeconds = Number(sessRow?.total_seconds || 0);
+          const totalMinutes = totalSeconds / 60;
+          const wordsRead = Math.round(totalWords * (progressPercent / 100));
+          const remainingWords = Math.max(0, totalWords - wordsRead);
+
+          // Use personalized WPM once >= 10 active minutes and > 0 words read, else 250 WPM
+          const DEFAULT_WPM = 250;
+          const rawWpm = totalMinutes >= 10 && wordsRead > 0 ? wordsRead / totalMinutes : DEFAULT_WPM;
+          const userWpm = Math.round(Math.min(600, Math.max(100, rawWpm)));
+          const estimatedMinutesLeft = totalWords > 0 ? Math.round(remainingWords / userWpm) : null;
+
+          return sendJson(req, res, 200, {
+            book_id: bookId,
+            progress_percent: progressPercent,
+            total_words: totalWords,
+            remaining_words: remainingWords,
+            total_seconds: totalSeconds,
+            user_wpm: userWpm,
+            is_personalized: totalMinutes >= 10 && wordsRead > 0,
+            estimated_minutes_left: estimatedMinutesLeft,
+          });
+        }
+
         if (sub === 'progress') {
           if (req.method === 'GET') {
             const row = db.prepare(`SELECT * FROM reading_progress WHERE book_id = ?`).get(bookId);
@@ -609,6 +650,183 @@ export async function startLocalServer(): Promise<number> {
         res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
         res.end();
         return;
+      }
+
+      // Collections CRUD & book membership
+      if (pathname === '/collections') {
+        if (req.method === 'GET') {
+          const rows = db.prepare(`SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC`).all() as any[];
+          const links = db
+            .prepare(`SELECT collection_id, book_id FROM collection_books`)
+            .all() as { collection_id: string; book_id: string }[];
+          const byCol = new Map<string, string[]>();
+          for (const l of links) {
+            const list = byCol.get(l.collection_id) || [];
+            list.push(l.book_id);
+            byCol.set(l.collection_id, list);
+          }
+          const collections = rows.map((c) => {
+            const bookIds = byCol.get(c.id) || [];
+            return { ...c, book_count: bookIds.length, book_ids: bookIds };
+          });
+          return sendJson(req, res, 200, { collections });
+        }
+        if (req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          const name = String(body.name || '').trim();
+          if (!name) return sendJson(req, res, 400, { error: 'Collection name is required' });
+          const id = crypto.randomUUID();
+          db.prepare(`INSERT INTO collections (id, name, description, color) VALUES (?, ?, ?, ?)`).run(
+            id,
+            name,
+            String(body.description || ''),
+            String(body.color || '')
+          );
+          const created = db.prepare(`SELECT * FROM collections WHERE id = ?`).get(id) as any;
+          return sendJson(req, res, 201, { ...created, book_count: 0, book_ids: [] });
+        }
+      }
+
+      const collectionMatch = pathname.match(/^\/collections\/([^/]+)(\/books(?:\/([^/]+))?)?$/);
+      if (collectionMatch) {
+        const colId = decodeURIComponent(collectionMatch[1]);
+        const isBooks = Boolean(collectionMatch[2]);
+        const targetBookId = collectionMatch[3] ? decodeURIComponent(collectionMatch[3]) : '';
+
+        if (!isBooks && (req.method === 'PATCH' || req.method === 'PUT')) {
+          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          const existing = db.prepare(`SELECT * FROM collections WHERE id = ?`).get(colId) as any;
+          if (!existing) return sendJson(req, res, 404, { error: 'Collection not found' });
+          const name = body.name !== undefined ? String(body.name).trim() : existing.name;
+          if (!name) return sendJson(req, res, 400, { error: 'Collection name cannot be empty' });
+          const description = body.description !== undefined ? String(body.description) : existing.description;
+          const color = body.color !== undefined ? String(body.color) : existing.color;
+          db.prepare(
+            `UPDATE collections SET name = ?, description = ?, color = ?, updated_at = datetime('now') WHERE id = ?`
+          ).run(name, description, color, colId);
+          const updated = db.prepare(`SELECT * FROM collections WHERE id = ?`).get(colId) as any;
+          const bookIds = (
+            db.prepare(`SELECT book_id FROM collection_books WHERE collection_id = ?`).all(colId) as { book_id: string }[]
+          ).map((r) => r.book_id);
+          return sendJson(req, res, 200, { ...updated, book_count: bookIds.length, book_ids: bookIds });
+        }
+
+        if (!isBooks && req.method === 'DELETE') {
+          const result = db.prepare(`DELETE FROM collections WHERE id = ?`).run(colId);
+          if (result.changes === 0) return sendJson(req, res, 404, { error: 'Collection not found' });
+          res.writeHead(204, corsHeaders(req));
+          res.end();
+          return;
+        }
+
+        if (isBooks && !targetBookId && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          const bookIds: string[] = Array.isArray(body.book_ids)
+            ? body.book_ids.filter(Boolean)
+            : body.book_id
+              ? [String(body.book_id)]
+              : [];
+          const col = db.prepare(`SELECT id FROM collections WHERE id = ?`).get(colId);
+          if (!col) return sendJson(req, res, 404, { error: 'Collection not found' });
+          const insert = db.prepare(
+            `INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?, ?)`
+          );
+          const tx = db.transaction(() => {
+            for (const bid of bookIds) insert.run(colId, bid);
+          });
+          tx();
+          const updatedIds = (
+            db.prepare(`SELECT book_id FROM collection_books WHERE collection_id = ?`).all(colId) as { book_id: string }[]
+          ).map((r) => r.book_id);
+          return sendJson(req, res, 200, { collection_id: colId, book_ids: updatedIds, book_count: updatedIds.length });
+        }
+
+        if (isBooks && targetBookId && req.method === 'DELETE') {
+          db.prepare(`DELETE FROM collection_books WHERE collection_id = ? AND book_id = ?`).run(colId, targetBookId);
+          res.writeHead(204, corsHeaders(req));
+          res.end();
+          return;
+        }
+      }
+
+      // Reading sessions & heatmap stats
+      if (req.method === 'POST' && pathname === '/reading-sessions') {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const bookId = String(body.book_id || '').trim();
+        const duration = Math.max(0, Math.round(Number(body.duration_seconds || 0)));
+        const day = String(body.day || '').trim();
+        if (!bookId || duration <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+          return sendJson(req, res, 400, { error: 'Invalid reading session payload' });
+        }
+        const id = crypto.randomUUID();
+        const nowIso = new Date().toISOString();
+        db.prepare(
+          `INSERT INTO reading_sessions (id, book_id, started_at, ended_at, duration_seconds, day) VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(id, bookId, String(body.started_at || nowIso), String(body.ended_at || nowIso), duration, day);
+        return sendJson(req, res, 201, { id, book_id: bookId, duration_seconds: duration, day });
+      }
+
+      if (req.method === 'GET' && pathname === '/stats/heatmap') {
+        const daysParam = Math.min(730, Math.max(7, Number(url.searchParams.get('days') || 365)));
+        const rows = db
+          .prepare(
+            `SELECT day, SUM(duration_seconds) as duration_seconds, COUNT(DISTINCT book_id) as books_count
+             FROM reading_sessions
+             GROUP BY day
+             ORDER BY day ASC`
+          )
+          .all() as { day: string; duration_seconds: number; books_count: number }[];
+
+        const totalSeconds = rows.reduce((sum, r) => sum + Number(r.duration_seconds || 0), 0);
+        const daySet = new Set(rows.filter((r) => r.duration_seconds > 0).map((r) => r.day));
+
+        const fmtLocalDay = (d: Date) => {
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, '0');
+          const da = String(d.getDate()).padStart(2, '0');
+          return `${y}-${m}-${da}`;
+        };
+
+        // Compute current streak (ending today or yesterday)
+        let currentStreak = 0;
+        const cursor = new Date();
+        if (!daySet.has(fmtLocalDay(cursor))) {
+          cursor.setDate(cursor.getDate() - 1);
+        }
+        while (daySet.has(fmtLocalDay(cursor))) {
+          currentStreak++;
+          cursor.setDate(cursor.getDate() - 1);
+        }
+
+        // Compute longest streak across all recorded days
+        const sortedDays = Array.from(daySet).sort();
+        let longestStreak = 0;
+        let run = 0;
+        let prevTime: number | null = null;
+        for (const ds of sortedDays) {
+          const [y, m, d] = ds.split('-').map(Number);
+          const t = new Date(y, m - 1, d).getTime();
+          if (prevTime !== null && Math.round((t - prevTime) / 86400000) === 1) {
+            run++;
+          } else {
+            run = 1;
+          }
+          if (run > longestStreak) longestStreak = run;
+          prevTime = t;
+        }
+
+        // Slice to requested trailing window
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - daysParam + 1);
+        const cutoffStr = fmtLocalDay(cutoff);
+        const windowDays = rows.filter((r) => r.day >= cutoffStr);
+
+        return sendJson(req, res, 200, {
+          days: windowDays,
+          total_seconds: totalSeconds,
+          current_streak: currentStreak,
+          longest_streak: longestStreak,
+        });
       }
 
       sendJson(req, res, 404, { error: `Route not found: ${req.method} ${pathname}` });

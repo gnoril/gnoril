@@ -118,6 +118,7 @@ function loadBookReader(calls, onDone) {
       useState: (initial) => [initial, () => {}],
       useMemo: (callback) => callback(),
       useCallback: (callback) => callback,
+      useRef: (initial) => ({ current: initial }),
     },
     'react/jsx-runtime': { jsx: () => null, jsxs: () => null, Fragment: Symbol('Fragment') },
     '@/components/EpubReader': { default: () => null },
@@ -135,6 +136,8 @@ function loadBookReader(calls, onDone) {
       markBookOpened: async (bookId) => {
         calls.push(`markBookOpened:${bookId}`);
       },
+      fetchBookStats: async () => ({ estimated_minutes_left: null, is_personalized: false }),
+      recordReadingSession: async () => {},
     },
     '@/stores/bookStore': { useBookStore: (select) => select({ setCurrentBook() {} }) },
     '@/lib/bookCache': {

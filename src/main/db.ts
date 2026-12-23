@@ -173,6 +173,35 @@ export function getDb(): Database.Database {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS collections (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-user',
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS collection_books (
+      collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      added_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (collection_id, book_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS reading_sessions (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL DEFAULT 'local-user',
+      started_at TEXT NOT NULL,
+      ended_at TEXT NOT NULL,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      day TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_reading_sessions_day ON reading_sessions(day);
+    CREATE INDEX IF NOT EXISTS idx_reading_sessions_book ON reading_sessions(book_id);
+
     INSERT OR IGNORE INTO user_settings (user_id, theme, sidebar_collapsed, reader_config_json, version)
     VALUES ('local-user', 'light', 0, '{}', 1);
   `);
