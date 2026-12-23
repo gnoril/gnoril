@@ -30,7 +30,7 @@ export function SettingsPage() {
         <div className="min-h-screen bg-background text-foreground flex">
             {/* Left Sidebar */}
             <aside className="w-[clamp(140px,14vw,220px)] border-r border-border bg-background flex flex-col shrink-0">
-                <div className="h-14 flex items-center justify-center border-b border-border px-4 gap-2.5">
+                <div className="h-14 flex items-center justify-center px-4 gap-2.5">
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"
@@ -71,7 +71,7 @@ export function SettingsPage() {
                     </button>
                 </nav>
 
-                <div className="p-2 border-t border-border">
+                <div className="p-2">
                     <div className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium bg-primary/10 text-primary">
                         <FiSettings className="w-4 h-4 shrink-0" />
                         <span>Settings</span>

@@ -318,14 +318,6 @@ export default function EpubReader({
         viewerRef.current.style.paddingLeft = `${newSettings.margin}px`;
         viewerRef.current.style.paddingRight = `${newSettings.margin}px`;
 
-        try {
-            if ((rendition as any).manager) {
-                rendition.resize();
-            }
-        } catch (e) {
-            console.warn('Resize failed', e);
-        }
-
         rendition.themes.default({
             body: {
                 'color': '#d1d5db !important',
@@ -341,6 +333,17 @@ export default function EpubReader({
                 'word-spacing': `${newSettings.wordSpacing}px !important`,
             }
         });
+
+        if (!isResizingLayoutRef.current) {
+            try {
+                if ((rendition as any).manager) {
+                    const anchorCfi = currentCfiRef.current || undefined;
+                    (rendition as any).resize(undefined, undefined, anchorCfi);
+                }
+            } catch (e) {
+                console.warn('Resize failed', e);
+            }
+        }
     }, [rendition]);
 
     // Create highlight elements using dual-layer approach:
@@ -1231,18 +1234,23 @@ export default function EpubReader({
         };
     }, [bookId, data, settings.flow, settings.spread, renderHighlightUnderlays, storeGetAnnotations]);
 
+    const annotationsRef = useRef<Annotation[]>(annotations);
+    useEffect(() => {
+        annotationsRef.current = annotations;
+    }, [annotations]);
+
     useEffect(() => {
         if (rendition) {
             applyStyleSettings(settings);
 
             // Re-render highlights after text reflows (delay needed for layout)
             const timer = setTimeout(() => {
-                renderHighlightUnderlays(rendition, annotations);
+                renderHighlightUnderlays(rendition, annotationsRef.current);
             }, 150);
 
             return () => clearTimeout(timer);
         }
-    }, [rendition, settings, applyStyleSettings, annotations, renderHighlightUnderlays]);
+    }, [rendition, settings, applyStyleSettings, renderHighlightUnderlays]);
 
     // Sync from store and re-render
     useEffect(() => {
@@ -1326,16 +1334,32 @@ export default function EpubReader({
             isResizingLayoutRef.current = true;
         }
 
-        const timer = setTimeout(() => {
+        const timer = setTimeout(async () => {
             const anchorCfi = resizeAnchorCfiRef.current;
-            isResizingLayoutRef.current = false;
             resizeAnchorCfiRef.current = null;
             try {
-                if ((rendition as any).manager) {
+                const manager = (rendition as any).manager;
+                if (manager) {
+                    const prevStage = manager._stageSize ? { ...manager._stageSize } : null;
                     (rendition as any).resize(undefined, undefined, anchorCfi || undefined);
+                    const nextStage = manager._stageSize;
+                    const sizeChanged =
+                        !prevStage ||
+                        !nextStage ||
+                        prevStage.width !== nextStage.width ||
+                        prevStage.height !== nextStage.height;
+
+                    if (anchorCfi && !sizeChanged) {
+                        await rendition.display(anchorCfi);
+                    } else if (anchorCfi && (rendition as any).q?.enqueue) {
+                        // Wait for onResized's queued display(anchorCfi) to settle before re-enabling relocated writes
+                        await (rendition as any).q.enqueue(() => Promise.resolve());
+                    }
                 }
             } catch (e) {
                 console.warn('Resize failed:', e);
+            } finally {
+                isResizingLayoutRef.current = false;
             }
         }, 320);
 
