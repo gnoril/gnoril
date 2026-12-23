@@ -22,7 +22,7 @@ interface ChatViewProps {
     onNewSession: () => void;
     onDeleteAllSessions: () => void;
 
-    onNavigate: (ref: string) => void;
+    onNavigate: (ref: string, snippet?: string) => void;
     onSwitchBook: (id: string, ctx?: any) => void;
     onOpenNote: (id: string) => void;
 

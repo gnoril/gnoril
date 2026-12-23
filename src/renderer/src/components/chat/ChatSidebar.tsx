@@ -33,7 +33,7 @@ interface ChatSidebarProps {
 
     // Navigation Callbacks
     width?: number;
-    onNavigate?: (cfiRange: string) => void;
+    onNavigate?: (cfiRange: string, snippet?: string) => void;
     onSwitchBook?: (bookId: string, context?: { type: 'note' | 'highlight'; id?: string }) => void;
 
     // Routing Props (Controlled State)
