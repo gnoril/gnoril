@@ -1204,6 +1204,7 @@ function HighlightsView({
     onOpenBook: (id: string) => void;
 }) {
     const navigate = useNavigate();
+    const [preview, setPreview] = useState<{ book: UIBook; highlight: Annotation } | null>(null);
     if (booksWithHighlights.length === 0) {
         return (
             <div className="text-center py-12">
@@ -1242,7 +1243,7 @@ function HighlightsView({
                             <div
                                 key={highlight.cfiRange}
                                 className="border border-border rounded p-2 cursor-pointer hover:border-border/80 hover:bg-muted/10 transition-colors"
-                                onClick={() => navigate(`/book/${book.id}/highlights`)}
+                                onClick={() => setPreview({ book, highlight })}
                             >
                                 {highlight.text && (
                                     <p className="text-xs text-foreground mb-1">"{highlight.text}"</p>
@@ -1258,6 +1259,67 @@ function HighlightsView({
                     </div>
                 </div>
             ))}
+
+            {preview && (
+                <div
+                    className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+                    onClick={() => setPreview(null)}
+                >
+                    <div
+                        className="w-full max-w-lg rounded-2xl border border-border bg-background shadow-2xl overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border">
+                            <div className="min-w-0">
+                                <div className="text-sm font-semibold text-foreground truncate">{preview.book.title}</div>
+                                {preview.highlight.chapter && (
+                                    <div className="text-xs text-muted-foreground truncate">{preview.highlight.chapter}</div>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setPreview(null)}
+                                className="p-1 rounded text-muted-foreground hover:text-foreground"
+                            >
+                                <FiX className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            {preview.highlight.text && (
+                                <blockquote className="text-sm text-foreground/90 leading-relaxed italic border-l-2 border-primary/50 pl-4">
+                                    “{preview.highlight.text}”
+                                </blockquote>
+                            )}
+                            {preview.highlight.note && (
+                                <div className="rounded-lg bg-muted/30 border border-border/60 p-3 text-xs text-foreground/80">
+                                    {preview.highlight.note}
+                                </div>
+                            )}
+                            <div className="flex justify-end gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setPreview(null)}
+                                    className="px-3 py-1.5 rounded-lg border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+                                >
+                                    Close
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const targetBookId = preview.book.id;
+                                        const targetCfi = preview.highlight.cfiRange;
+                                        setPreview(null);
+                                        navigate(`/book/${targetBookId}`, { state: { jumpToCfi: targetCfi } });
+                                    }}
+                                    className="px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity"
+                                >
+                                    Open in Book
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
