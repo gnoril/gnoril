@@ -543,7 +543,7 @@ export function GlobalChatPage() {
                                 return (
                                 <div
                                     key={msg.id}
-                                    className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                                    className={`group flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                                 >
                                     <div
                                         className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
@@ -579,6 +579,22 @@ export function GlobalChatPage() {
                                             msg.content
                                         )}
                                     </div>
+                                    {msg.role === 'user' && !loading && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const idx = messages.findIndex((m) => m.id === msg.id);
+                                                setInput(msg.content);
+                                                if (idx >= 0) {
+                                                    setMessages(messages.slice(0, idx));
+                                                }
+                                            }}
+                                            className="mt-1 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                            title="Edit and resend this prompt"
+                                        >
+                                            Edit
+                                        </button>
+                                    )}
                                     {renumbered.citations.length > 0 && (
                                         <div className="flex flex-wrap gap-1.5 mt-2 max-w-[85%]">
                                             {renumbered.citations.map((c, idx) => {
