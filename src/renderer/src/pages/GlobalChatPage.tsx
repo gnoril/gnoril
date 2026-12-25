@@ -10,6 +10,7 @@ import {
     FiSettings,
 } from 'react-icons/fi';
 import { Highlighter } from 'lucide-react';
+import { ResearchPanel } from '@/components/chat/ResearchPanel';
 import {
     GLOBAL_CHAT_BOOK_ID,
     fetchBooks,
@@ -132,6 +133,7 @@ function parseCitations(
 export function GlobalChatPage() {
     const navigate = useNavigate();
     const [sessions, setSessions] = useState<GlobalSession[]>([]);
+    const [chatMode, setChatMode] = useState<'chat' | 'research'>('chat');
     const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
     const [messages, setMessages] = useState<GlobalMessage[]>([]);
     const [bookTitles, setBookTitles] = useState<Record<string, string>>({});
@@ -459,7 +461,35 @@ export function GlobalChatPage() {
 
             {/* Main Chat Area */}
             <main className="flex-1 flex flex-col min-w-0">
-                {messages.length === 0 ? (
+                <div className="shrink-0 flex items-center justify-center pt-3 pb-1 px-4">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-border bg-muted/30">
+                        <button
+                            type="button"
+                            onClick={() => setChatMode('chat')}
+                            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                                chatMode === 'chat'
+                                    ? 'bg-background text-foreground shadow-sm'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            Chat
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setChatMode('research')}
+                            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                                chatMode === 'research'
+                                    ? 'bg-background text-foreground shadow-sm'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            Research
+                        </button>
+                    </div>
+                </div>
+                {chatMode === 'research' ? (
+                    <ResearchPanel />
+                ) : messages.length === 0 ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-6">
                         <div className="w-full max-w-6xl flex flex-col items-center text-center space-y-5">
                             <img
