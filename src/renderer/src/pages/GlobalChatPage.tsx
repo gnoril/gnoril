@@ -356,10 +356,10 @@ export function GlobalChatPage() {
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"
-                        className="h-6 w-auto cursor-pointer dark:invert"
+                        className="h-7 w-auto cursor-pointer dark:invert"
                         onClick={() => navigate('/dashboard')}
                     />
-                    <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
+                    <h1 className="text-base font-bold tracking-tight">gnoril</h1>
                 </div>
 
                 <nav className="flex-1 py-3 px-2 flex flex-col min-h-0 overflow-hidden">
