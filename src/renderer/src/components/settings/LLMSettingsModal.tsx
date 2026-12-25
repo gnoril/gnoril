@@ -21,6 +21,11 @@ export const LLMSettingsSection: React.FC = () => {
     const [apiKey, setApiKey] = useState('');
     const [model, setModel] = useState('');
     const [summarizeChapters, setSummarizeChapters] = useState(false);
+    const [showRouting, setShowRouting] = useState(false);
+    const [subAgentModel, setSubAgentModel] = useState('');
+    const [subAgentBaseUrl, setSubAgentBaseUrl] = useState('');
+    const [indexingModel, setIndexingModel] = useState('');
+    const [indexingBaseUrl, setIndexingBaseUrl] = useState('');
     const [showKey, setShowKey] = useState(false);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -48,6 +53,11 @@ export const LLMSettingsSection: React.FC = () => {
                         setApiKey(llm.apiKey || '');
                         setModel(llm.model || '');
                         setSummarizeChapters(Boolean(parsed?.indexing?.summarizeChapters));
+                        const roles = (parsed?.llm as any)?.roles || {};
+                        setSubAgentModel(roles?.sub_agent?.model || '');
+                        setSubAgentBaseUrl(roles?.sub_agent?.baseUrl || '');
+                        setIndexingModel(roles?.indexing?.model || '');
+                        setIndexingBaseUrl(roles?.indexing?.baseUrl || '');
                     } catch {
                         // ignore malformed JSON
                     }
@@ -81,6 +91,16 @@ export const LLMSettingsSection: React.FC = () => {
                     baseUrl: baseUrl.trim(),
                     apiKey: apiKey.trim(),
                     model: model.trim(),
+                    roles: {
+                        sub_agent: {
+                            baseUrl: subAgentBaseUrl.trim(),
+                            model: subAgentModel.trim(),
+                        },
+                        indexing: {
+                            baseUrl: indexingBaseUrl.trim(),
+                            model: indexingModel.trim(),
+                        },
+                    },
                 },
                 indexing: {
                     ...(typeof existingConfig.indexing === 'object' && existingConfig.indexing ? existingConfig.indexing : {}),
@@ -174,6 +194,59 @@ export const LLMSettingsSection: React.FC = () => {
                 <p className="mt-1 text-[11px] text-muted-foreground">
                     Leave blank to use server .env defaults.
                 </p>
+            </div>
+
+            <div className="pt-2 border-t border-border/60 space-y-2.5">
+                <button
+                    type="button"
+                    onClick={() => setShowRouting((prev) => !prev)}
+                    className="text-xs font-medium text-foreground/85 hover:text-foreground transition-colors flex items-center gap-1.5"
+                >
+                    <span>{showRouting ? '▾' : '▸'}</span>
+                    Per-Role Model Routing (Optional)
+                </button>
+                {showRouting && (
+                    <div className="space-y-3 pl-3 border-l border-border/70">
+                        <div className="space-y-1.5">
+                            <div className="text-[11px] font-medium text-muted-foreground">Sub Search Agents (Research Mode)</div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input
+                                    type="text"
+                                    value={subAgentModel}
+                                    onChange={(e) => setSubAgentModel(e.target.value)}
+                                    placeholder="Model (default: Main)"
+                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                                />
+                                <input
+                                    type="text"
+                                    value={subAgentBaseUrl}
+                                    onChange={(e) => setSubAgentBaseUrl(e.target.value)}
+                                    placeholder="Base URL (default: Main)"
+                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                                />
+                            </div>
+                        </div>
+                        <div className="space-y-1.5">
+                            <div className="text-[11px] font-medium text-muted-foreground">Indexing & Chapter Summaries</div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input
+                                    type="text"
+                                    value={indexingModel}
+                                    onChange={(e) => setIndexingModel(e.target.value)}
+                                    placeholder="Model (default: Main)"
+                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                                />
+                                <input
+                                    type="text"
+                                    value={indexingBaseUrl}
+                                    onChange={(e) => setIndexingBaseUrl(e.target.value)}
+                                    placeholder="Base URL (default: Main)"
+                                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                                />
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
 
             <label className="flex items-start gap-2.5 pt-2 border-t border-border/60 cursor-pointer select-none">

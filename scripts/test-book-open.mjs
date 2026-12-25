@@ -48,7 +48,9 @@ function createHarness(db) {
     './db': { getDb: () => db, getUploadsDir: () => '/synthetic/uploads' },
     './ingestion': { extractBookMetadata: async () => ({}), processBookJob: async () => {} },
     './agent': { streamChatAgent: async () => {} },
-    './search': { searchLibrary: () => ({}) },
+    './chapterSummaries': { getCachedChapterSummaries: () => [] },
+    './research': { streamDeepResearch: async () => {} },
+    './search': { searchLibrary: () => ({}), getPassageByProgress: () => ({ chunks: [] }) },
     './embeddings': { embedQuery: async () => [] },
     './mcpServer': {
       getMcpStatus: () => ({ enabled: false, running: false, port: 0 }),

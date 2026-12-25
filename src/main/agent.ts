@@ -219,7 +219,15 @@ const OPENAI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   },
 ];
 
-function getLLMConfig(): { baseUrl: string; apiKey: string; model: string } {
+export type LLMRole = 'main' | 'sub_agent' | 'indexing';
+
+export interface ResolvedLLMConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export function getLLMConfig(role: LLMRole = 'main'): ResolvedLLMConfig {
   const db = getDb();
   const row = db.prepare(`SELECT reader_config_json FROM user_settings WHERE user_id = 'local-user'`).get() as
     | { reader_config_json: string }
@@ -233,10 +241,21 @@ function getLLMConfig(): { baseUrl: string; apiKey: string; model: string } {
       // ignore
     }
   }
-  return {
+  const mainCfg: ResolvedLLMConfig = {
     baseUrl: (llm.baseUrl || llm.base_url || 'https://api.groq.com/openai/v1').trim(),
     apiKey: (llm.apiKey || llm.api_key || '').trim(),
     model: (llm.model || 'openai/gpt-oss-120b').trim(),
+  };
+
+  if (role === 'main') return mainCfg;
+
+  const roleCfg = llm.roles?.[role];
+  if (!roleCfg || typeof roleCfg !== 'object') return mainCfg;
+
+  return {
+    baseUrl: (roleCfg.baseUrl || '').trim() || mainCfg.baseUrl,
+    apiKey: (roleCfg.apiKey || '').trim() || mainCfg.apiKey,
+    model: (roleCfg.model || '').trim() || mainCfg.model,
   };
 }
 
