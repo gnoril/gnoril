@@ -7,7 +7,9 @@
 </p>
 
 
-Reading deeply shouldn't mean copy-pasting passages into a browser tab or uploading your library to someone else's cloud. Gnoril puts a clean, distraction-free EPUB & PDF reader and a cited AI reading companion in one native desktop app.
+**Open knowledge harness for reading and cited research.**
+
+Reading deeply shouldn't mean copy-pasting passages into a browser tab or uploading your library to someone else's cloud. Gnoril puts a clean, distraction-free EPUB & PDF reader and a cited AI research companion in one native desktop app.
 
 - **Your books stay on your machine.** Library files, highlights, notes, chat history, and search indexes live locally — no account, no cloud lock-in, no Docker.
 - **Chat across your whole library.** Use the global **Chat** view (`/chat`) with dedicated session history, a tool-calling agent that reads TOCs and full chapters, and an embedded resizable EPUB/PDF preview panel right next to your conversation.
