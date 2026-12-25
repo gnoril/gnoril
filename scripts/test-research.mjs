@@ -91,8 +91,8 @@ test('citation extraction, local-to-global remapping, and adaptive concurrency h
   db.close();
 
   assert.deepEqual(
-    Array.from(extractCitedLocalIndices('West led Eagle [P3] after meeting Castro [P1] and [P3] plus [P99].', 5)),
-    [1, 3]
+    Array.from(extractCitedLocalIndices('West led Eagle [P3] after meeting Castro P1 and P4–P5 plus [P99].', 5)),
+    [1, 3, 4, 5]
   );
 
   const map = new Map([
@@ -100,8 +100,8 @@ test('citation extraction, local-to-global remapping, and adaptive concurrency h
     [3, 7],
   ]);
   assert.equal(
-    remapLocalCitations('West led Eagle [P3] after meeting Castro [P1] and [P5].', map),
-    'West led Eagle [7] after meeting Castro [4] and .'
+    remapLocalCitations('West led Eagle [P3] after meeting Castro P1 and [P5].', map),
+    'West led Eagle [7] after meeting Castro [4] and (uncited passage).'
   );
 
   assert.equal(detectSubAgentConcurrency('http://localhost:11434/v1'), 1);
@@ -387,6 +387,7 @@ test('edit-only follow-ups skip planning and sub-agent retrieval and jump straig
   });
 
   assert.equal(isPureBriefEditFollowUp('remove the Open Questions section'), true);
+  assert.equal(isPureBriefEditFollowUp('remove executive summary and redistribute claims into body'), true);
   assert.equal(isPureBriefEditFollowUp('delete the second bullet under Key Findings'), true);
   assert.equal(isPureBriefEditFollowUp('remove the intro and add quotes from chapter 4'), false);
 

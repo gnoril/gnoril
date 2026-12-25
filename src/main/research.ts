@@ -24,7 +24,7 @@ import {
 
 const MAX_SUB_AGENT_TURNS = 4;
 const MAX_SUB_AGENT_PASSAGES = 10;
-const MAX_RESEARCH_REFERENCES = 25;
+const MAX_RESEARCH_REFERENCES = 40;
 
 export interface ResearchReference {
   index: number;
@@ -230,34 +230,70 @@ async function withRateLimitRetry<T>(
 }
 
 /**
- * Extracts 1-based `[P1]`, `[P2]` local passage indices cited in a sub-agent finding.
+ * Extracts 1-based local passage indices cited in a sub-agent finding.
+ * Handles bracketed `[P1]`, unbracketed `P1`, and ranges like `P4–P5` / `P4-P5`.
  */
 export function extractCitedLocalIndices(finding: string, maxLocal: number): number[] {
   const seen = new Set<number>();
-  const re = /\[P(\d+)\]/gi;
+  const addIdx = (n: number) => {
+    if (Number.isInteger(n) && n >= 1 && n <= maxLocal) seen.add(n);
+  };
+
+  // Match ranges like P4–P5 or P4-P5 (with or without brackets)
+  const rangeRe = /\bP(\d+)\s*[–-]\s*P?(\d+)\b/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(finding)) !== null) {
-    const n = Number(m[1]);
-    if (Number.isInteger(n) && n >= 1 && n <= maxLocal) {
-      seen.add(n);
+  while ((m = rangeRe.exec(finding)) !== null) {
+    const start = Number(m[1]);
+    const end = Number(m[2]);
+    if (Number.isInteger(start) && Number.isInteger(end) && end >= start && end - start <= 10) {
+      for (let i = start; i <= end; i++) addIdx(i);
     }
   }
+
+  // Match single citations: [P1] or standalone P1
+  const singleRe = /\[P(\d+)\]|\bP(\d+)\b/gi;
+  while ((m = singleRe.exec(finding)) !== null) {
+    addIdx(Number(m[1] || m[2]));
+  }
+
   return Array.from(seen).sort((a, b) => a - b);
 }
 
 /**
- * Remaps local sub-agent `[Pk]` passage tags in `finding` to global `[index]` source tags
- * so the Stage 3 Synthesizer sees consistent citation numbers across findings and sources.
+ * Remaps local sub-agent `[Pk]` / `Pk` passage tags (and `P4–P5` ranges) in `finding`
+ * to global `[index]` source tags so the Stage 3 Synthesizer sees consistent citation numbers.
  */
 export function remapLocalCitations(
   finding: string,
   localToGlobal: Map<number, number>
 ): string {
-  return finding.replace(/\[P(\d+)\]/gi, (_full, rawNum) => {
-    const localIdx = Number(rawNum);
+  const formatSingle = (localIdx: number): string => {
     const globalIdx = localToGlobal.get(localIdx);
     return globalIdx !== undefined ? `[${globalIdx}]` : '';
+  };
+
+  let out = finding.replace(/\bP(\d+)\s*[–-]\s*P?(\d+)\b/gi, (_full, rawA, rawB) => {
+    const start = Number(rawA);
+    const end = Number(rawB);
+    if (!Number.isInteger(start) || !Number.isInteger(end) || end < start || end - start > 10) {
+      return _full;
+    }
+    const mapped: string[] = [];
+    for (let i = start; i <= end; i++) {
+      const tag = formatSingle(i);
+      if (tag) mapped.push(tag);
+    }
+    return mapped.length > 0 ? mapped.join('') : '(uncited passage)';
   });
+
+  out = out.replace(/\[P(\d+)\]|\bP(\d+)\b/gi, (_full, bracketedNum, bareNum) => {
+    const localIdx = Number(bracketedNum || bareNum);
+    const globalIdx = localToGlobal.get(localIdx);
+    if (globalIdx !== undefined) return `[${globalIdx}]`;
+    return '(uncited passage)';
+  });
+
+  return out;
 }
 
 function loadResearchCatalog(bookIds?: string[], spoilerFree?: boolean): CatalogBookInfo[] {
@@ -435,7 +471,7 @@ export function isPureBriefEditFollowUp(query: string): boolean {
   if (!q) return false;
 
   const hasEditIntent =
-    /\b(remove|delete|drop|omit|cut|trim|shorten|condense|reorder|rearrange|rename|reformat|simplify|tighten|merge|deduplicate|clean\s+up|strip)\b/.test(
+    /\b(remove|delete|drop|omit|cut|trim|shorten|condense|reorder|rearrange|reorganize|redistribute|move|rename|reformat|simplify|tighten|merge|deduplicate|clean\s+up|strip)\b/.test(
       q
     ) || /\bmake\b.{1,40}\b(shorter|concise|briefer|bullet|table)\b/.test(q);
 
