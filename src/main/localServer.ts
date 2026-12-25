@@ -833,6 +833,7 @@ export async function startLocalServer(): Promise<number> {
             query,
             bookIds,
             bookTitles,
+            previousBrief: body.previous_brief ? String(body.previous_brief) : undefined,
             signal: ac.signal,
             onEvent: (event) => {
               if (!res.writableEnded && !ac.signal.aborted) {

@@ -356,10 +356,10 @@ export function GlobalChatPage() {
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"
-                        className="h-6 w-auto cursor-pointer dark:invert"
+                        className="h-7 w-auto cursor-pointer dark:invert"
                         onClick={() => navigate('/dashboard')}
                     />
-                    <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
+                    <h1 className="text-base font-bold tracking-tight">gnoril</h1>
                 </div>
 
                 <nav className="flex-1 py-3 px-2 flex flex-col min-h-0 overflow-hidden">
@@ -487,9 +487,10 @@ export function GlobalChatPage() {
                         </button>
                     </div>
                 </div>
-                {chatMode === 'research' ? (
+                <div className={chatMode === 'research' ? 'flex-1 flex min-h-0 overflow-hidden' : 'hidden'}>
                     <ResearchPanel />
-                ) : messages.length === 0 ? (
+                </div>
+                {chatMode !== 'research' && (messages.length === 0 ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-6">
                         <div className="w-full max-w-6xl flex flex-col items-center text-center space-y-5">
                             <img
@@ -639,7 +640,7 @@ export function GlobalChatPage() {
                             </form>
                         </div>
                     </>
-                )}
+                ))}
             </main>
 
             {/* Right-hand Embedded Book Region Preview */}

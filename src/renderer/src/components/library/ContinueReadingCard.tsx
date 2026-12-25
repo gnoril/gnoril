@@ -56,7 +56,7 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
     return (
         <div
             onClick={() => onOpen(book.id)}
-            className="w-full text-left mb-6 rounded-2xl border border-border bg-muted/10 hover:bg-muted/15 hover:border-foreground/20 transition-all p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-stretch gap-5 sm:gap-6 cursor-pointer group"
+            className="w-full text-left mb-8 rounded-2xl border border-border bg-muted/10 hover:bg-muted/15 hover:border-foreground/20 transition-all p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-stretch gap-6 sm:gap-8 cursor-pointer group"
         >
             {/* Cover */}
             <div className="w-28 h-40 sm:w-32 sm:h-48 shrink-0 rounded-xl overflow-hidden bg-muted border border-border flex items-center justify-center shadow-sm">
@@ -72,13 +72,13 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
             </div>
 
             {/* Content */}
-            <div className="flex-1 min-w-0 w-full flex flex-col justify-between gap-4 py-0.5">
+            <div className="flex-1 min-w-0 w-full flex flex-col justify-between gap-5 py-1">
                 <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-1">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                    <div className="min-w-0 space-y-1.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/80">
                             Continue Reading
                         </div>
-                        <h3 className="text-lg font-semibold text-foreground leading-tight truncate">
+                        <h3 className="text-xl font-semibold text-foreground leading-snug truncate">
                             {book.title}
                         </h3>
                         <p className="text-xs text-muted-foreground truncate">
@@ -94,24 +94,24 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
                         }}
                         title="Resume reading"
                         aria-label="Resume reading"
-                        className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                        className="shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
                     >
                         <FiArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                     </button>
                 </div>
 
                 {snippet ? (
-                    <p className="text-[14px] text-foreground/80 italic line-clamp-5 leading-relaxed border-l-2 border-primary/40 pl-3.5">
+                    <p className="text-[14px] text-foreground/75 italic line-clamp-3 leading-7 border-l-2 border-primary/35 pl-4 my-1">
                         “{snippet}”
                     </p>
                 ) : (
-                    <p className="text-xs text-muted-foreground/70 italic">
+                    <p className="text-xs text-muted-foreground/70 italic py-1">
                         Open this book to save your reading position and preview your last read passage here.
                     </p>
                 )}
 
                 {/* Progress bar + remaining time */}
-                <div className="space-y-1.5">
+                <div className="space-y-2 pt-1">
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                         <span className="font-mono font-medium text-foreground/80">
                             {roundedProgress}% complete
@@ -126,7 +126,7 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
                             </span>
                         )}
                     </div>
-                    <div className="w-full h-1 rounded-full bg-muted overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                         <div
                             className="h-full rounded-full bg-primary transition-all duration-300"
                             style={{ width: `${progress}%` }}
