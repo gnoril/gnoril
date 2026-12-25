@@ -111,25 +111,27 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
                 )}
 
                 {/* Progress bar + remaining time */}
-                <div className="flex items-center gap-3">
-                    <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span className="font-mono font-medium text-foreground/80">
+                            {roundedProgress}% complete
+                        </span>
+                        {timeLeftLabel && (
+                            <span
+                                className="inline-flex items-center gap-1"
+                                title={stats?.is_personalized ? 'Based on your reading pace' : 'Estimated at 250 WPM'}
+                            >
+                                <FiClock className="w-3 h-3" />
+                                {timeLeftLabel}
+                            </span>
+                        )}
+                    </div>
+                    <div className="w-full h-1 rounded-full bg-muted overflow-hidden">
                         <div
                             className="h-full rounded-full bg-primary transition-all duration-300"
                             style={{ width: `${progress}%` }}
                         />
                     </div>
-                    <span className="text-xs font-mono font-medium text-foreground/85 shrink-0">
-                        {roundedProgress}%
-                    </span>
-                    {timeLeftLabel && (
-                        <span
-                            className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0"
-                            title={stats?.is_personalized ? 'Based on your reading pace' : 'Estimated at 250 WPM'}
-                        >
-                            <FiClock className="w-3.5 h-3.5" />
-                            {timeLeftLabel}
-                        </span>
-                    )}
                 </div>
             </div>
         </div>
