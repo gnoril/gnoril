@@ -642,10 +642,11 @@ export function searchLibrary(params: {
     });
   }
 
-  // 2. Highlights / annotations search
+  // 2. Highlights / annotations search (hybrid keyword + semantic embeddings)
   const annotations: LibraryAnnotationHit[] = [];
-  if (params.includeAnnotations !== false && tokens.length > 0) {
-    let annSql = `SELECT id, book_id, type, color, chapter_title, text, note, created_at FROM annotations`;
+  const hasQueryVec = Boolean(params.queryVector && params.queryVector.length > 0);
+  if (params.includeAnnotations !== false && (tokens.length > 0 || hasQueryVec)) {
+    let annSql = `SELECT id, book_id, type, color, chapter_title, text, note, created_at, embedding FROM annotations`;
     const annArgs: any[] = [];
     if (bookIds.length > 0) {
       const placeholders = bookIds.map(() => '?').join(', ');
@@ -654,10 +655,15 @@ export function searchLibrary(params: {
     }
     const annRows = db.prepare(annSql).all(...annArgs) as any[];
     const scoredAnn = annRows
-      .map((a) => ({
-        row: a,
-        score: scoreTextMatch(`${a.text || ''} ${a.note || ''} ${a.chapter_title || ''}`, queryLower, tokens),
-      }))
+      .map((a) => {
+        const kwScore = scoreTextMatch(`${a.text || ''} ${a.note || ''} ${a.chapter_title || ''}`, queryLower, tokens);
+        let semScore = 0;
+        if (hasQueryVec && a.embedding) {
+          semScore = cosineSimilarity(params.queryVector, bufferToFloat32(a.embedding));
+        }
+        const total = kwScore + (semScore > 0.25 ? semScore * 10 : 0);
+        return { row: a, score: total };
+      })
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, 10);
