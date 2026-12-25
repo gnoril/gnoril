@@ -474,6 +474,8 @@ export interface BookReadingStats {
     user_wpm: number;
     is_personalized: boolean;
     estimated_minutes_left: number | null;
+    last_chapter?: string | null;
+    last_snippet?: string | null;
 }
 
 export async function fetchBookStats(bookId: string): Promise<BookReadingStats> {

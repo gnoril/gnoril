@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { getDb, getUploadsDir } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
-import { searchLibrary } from './search';
+import { getPassageByProgress, searchLibrary } from './search';
 import { embedQuery } from './embeddings';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
 
@@ -430,9 +430,26 @@ export async function startLocalServer(): Promise<number> {
 
         if (sub === 'stats' && req.method === 'GET') {
           const prog = db
-            .prepare(`SELECT progress_percent FROM reading_progress WHERE book_id = ?`)
-            .get(bookId) as { progress_percent?: number } | undefined;
+            .prepare(`SELECT current_cfi, progress_percent FROM reading_progress WHERE book_id = ?`)
+            .get(bookId) as { current_cfi?: string; progress_percent?: number } | undefined;
           const progressPercent = Math.max(0, Math.min(100, Number(prog?.progress_percent || 0)));
+          const currentCfi = String(prog?.current_cfi || '');
+
+          let lastChapter: string | null = null;
+          let lastSnippet: string | null = null;
+          if (currentCfi || progressPercent > 0) {
+            try {
+              const passage = getPassageByProgress(bookId, currentCfi, progressPercent, 1);
+              const firstChunk = passage?.chunks?.[0];
+              if (firstChunk) {
+                lastChapter = firstChunk.chapter_name || null;
+                const clean = String(firstChunk.text || '').replace(/\s+/g, ' ').trim();
+                lastSnippet = clean.length > 220 ? `${clean.slice(0, 220).trimEnd()}…` : clean || null;
+              }
+            } catch {
+              // non-fatal if book has no indexed chunks yet
+            }
+          }
 
           const chunkRows = db
             .prepare(`SELECT text FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
@@ -514,6 +531,8 @@ export async function startLocalServer(): Promise<number> {
             user_wpm: userWpm,
             is_personalized: isPersonalized,
             estimated_minutes_left: estimatedMinutesLeft,
+            last_chapter: lastChapter,
+            last_snippet: lastSnippet,
           });
         }
 

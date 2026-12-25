@@ -17,6 +17,7 @@ import {
     type ProcessingJob
 } from '@/services/api';
 import { ReadingHeatmap } from '@/components/library/ReadingHeatmap';
+import { ContinueReadingCard } from '@/components/library/ContinueReadingCard';
 import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
 import {
@@ -603,6 +604,17 @@ export function Library() {
                 <div className="flex-1 overflow-y-auto p-6 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
                     {activeTab === 'library' && (
                         <>
+                            {books.length > 0 && (
+                                <ContinueReadingCard
+                                    book={
+                                        [...books].sort(
+                                            (a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)
+                                        )[0]
+                                    }
+                                    onOpen={handleOpenBook}
+                                />
+                            )}
+
                             <ReadingHeatmap />
 
                             {/* Collections Filter Bar */}
