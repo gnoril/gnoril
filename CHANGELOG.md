@@ -2,6 +2,31 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.3.8] - 2026-12-25
+
+### Added
+- **Continue Reading Card**: clickable card below the heatmap on the Library page showing the last-opened book's cover, title, author, chapter, ~600-char last-read passage excerpt, slim progress bar with `% complete` & time left, and an icon-only Resume button (#121, #123).
+- **Plain In-Book Search**: added `GET /books/:id/search?q=...` and `InBookSearchPopover` (`Ctrl/Cmd+F`, `/`, and left-side reader header search icon) with highlighted snippets and click-to-jump for EPUB and PDF (#121, #124).
+- **Per-Book Bookmarks**: added `bookmarks` SQLite table, `GET/POST/DELETE /bookmarks`, `BookmarksPopover` in the reader header, and a `/bookmarks` page in the left sidebar across Library, Global Chat, and Settings with direct CFI/page deep-linking (#121, #125).
+- **Keyboard-Driven Navigation & Neovim Bindings**: added `Ctrl/Cmd+K` quick search/command palette, `?` shortcuts cheat-sheet, `/` library search focus, EPUB iframe keystroke forwarding, `h/l/j/k/gg/G/m/t/c/s` reader bindings, and Global Chat input auto-focus (#122, #127).
+- **MCP Server Tools**: added 10 new MCP tools (`get_book_stats`, `get_reading_heatmap`, `list_bookmarks`, `create_bookmark`, `delete_bookmark`, `list_collections`, `create_collection`, `add_book_to_collection`, `remove_book_from_collection`, `create_highlight`) (#126, #127).
+- **Highlight Preview Modal**: clicking a highlight in `/highlights` now opens a snippet preview modal with chapter, note, and `Open in Book` deep-link (#48, #127).
+- **Semantic Highlight/Note Search**: added `embedding BLOB` migration on `annotations`, async embedding on `POST /annotations`, and hybrid keyword + cosine scoring in `searchLibrary()` (#74, #127).
+
+### Changed
+- **Reader & Sidebar Polish**: moved TOC, Search, and Bookmarks to the left side of `ReaderHeader`, switched `No Spoilers` to `Eye`/`EyeOff` icons, gave `Highlights` a distinct `Highlighter` icon, hid popover scrollbars, and removed the `All/EPUB/PDF` & `Import URL` top-bar buttons from Library (#121, #127).
+
+### Performance
+- **In-Memory Book Embedding Cache**: added LRU cache (`bookEmbeddingCache`, max 20 books) with cheap `COUNT(*)` validation in `hybridSearch` (#32, #127).
+- **True Batched Embeddings**: upgraded `embedBatch` to pass full batches (`batchSize = 16`) to the pipeline with safe sequential fallback (#33, #127).
+
+### Fixed
+- **RAG Stream Cancellation**: added `AbortSignal` propagation on SSE disconnect to cancel in-flight LLM tool loops cleanly (#35, #127).
+- **PDF Metadata Extraction**: extracted embedded PDF `Title`/`Author` metadata and stripped leading numeric timestamp prefixes from fallback titles (#72, #127).
+
+### Contributors
+- @thlurte — Continue Reading card, in-book search, bookmarks, keyboard/nvim bindings, MCP tools, search/embedding perf, and v0.3.8 polish (#32, #33, #35, #48, #72, #74, #121, #122, #123, #124, #125, #126, #127)
+
 ## [0.3.7] - 2026-12-23
 
 ### Added
