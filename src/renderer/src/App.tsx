@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Library, BookReader, SettingsPage, GlobalChatPage } from './pages';
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { CommandPalette } from '@/components/CommandPalette';
 import './App.css';
 
 import { useEffect } from 'react';
@@ -17,6 +18,7 @@ function App() {
   return (
     <TooltipProvider>
       <div className="app-container">
+        <CommandPalette />
         <Routes>
             {/* Auth routes redirect straight to library */}
             <Route path="/login" element={<Navigate to="/" replace />} />

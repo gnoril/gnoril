@@ -1590,15 +1590,60 @@ export default function EpubReader({
     };
 
     useEffect(() => {
+        let lastGTime = 0;
         const onFindKey = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
                 e.preventDefault();
+                setShowBookmarks(false);
                 setShowSearch((prev) => !prev);
+                return;
+            }
+            const target = e.target as HTMLElement | null;
+            if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
+                return;
+            }
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+            if (e.key === '/') {
+                e.preventDefault();
+                setShowBookmarks(false);
+                setShowSearch(true);
+            } else if (e.key === 'h') {
+                pendingAnchorCfiRef.current = null;
+                rendition?.prev();
+            } else if (e.key === 'l') {
+                pendingAnchorCfiRef.current = null;
+                rendition?.next();
+            } else if (e.key === 'm') {
+                setShowSearch(false);
+                setShowBookmarks((prev) => !prev);
+            } else if (e.key === 't') {
+                setIsSidebarOpen(!isSidebarOpen);
+            } else if (e.key === 'c') {
+                setIsChatOpen(!isChatOpen);
+            } else if (e.key === 's') {
+                setShowSettings((prev) => !prev);
+            } else if (e.key === 'G') {
+                pendingAnchorCfiRef.current = null;
+                const spineItems: any[] = (_book as any)?.spine?.spineItems || [];
+                const last = spineItems[spineItems.length - 1];
+                if (last?.href) rendition?.display(last.href);
+            } else if (e.key === 'g') {
+                const now = Date.now();
+                if (now - lastGTime < 500) {
+                    pendingAnchorCfiRef.current = null;
+                    const spineItems: any[] = (_book as any)?.spine?.spineItems || [];
+                    const first = spineItems[0];
+                    if (first?.href) rendition?.display(first.href);
+                    lastGTime = 0;
+                } else {
+                    lastGTime = now;
+                }
             }
         };
         window.addEventListener('keydown', onFindKey);
         return () => window.removeEventListener('keydown', onFindKey);
-    }, []);
+    }, [rendition, _book, isSidebarOpen, isChatOpen]);
 
     useEffect(() => {
         if (!effectiveBookId) return;
