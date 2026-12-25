@@ -232,7 +232,7 @@ export function ResearchPanel() {
                 {/* Query Input */}
                 <form
                     onSubmit={startResearch}
-                    className="p-4 border-t border-border/60 bg-background/80 backdrop-blur-sm"
+                    className="p-4 bg-background/80 backdrop-blur-sm"
                 >
                     <div className="flex items-center gap-2 max-w-4xl mx-auto">
                         {brief && !running && (
