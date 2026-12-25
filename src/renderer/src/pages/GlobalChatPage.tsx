@@ -675,10 +675,10 @@ export function GlobalChatPage() {
                                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                                 >
                                     <div
-                                        className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
+                                        className={`max-w-[85%] text-sm leading-relaxed ${
                                             msg.role === 'user'
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'bg-muted/40 border border-border text-foreground'
+                                                ? 'rounded-xl px-4 py-2.5 bg-primary text-primary-foreground'
+                                                : 'py-1 text-foreground'
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
