@@ -63,9 +63,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, ref
                 // Compact spacing for paragraphs
                 p: ({ children }) => <p className="mb-1 last:mb-0">{enrich(children)}</p>,
                 // Lists
-                ul: ({ children }) => <ul className="list-disc list-inside mb-1 ml-2">{children}</ul>,
-                ol: ({ children }) => <ol className="list-decimal list-inside mb-1 ml-2">{children}</ol>,
-                li: ({ children }) => <li className="mb-0.5">{enrich(children)}</li>,
+                ul: ({ children }) => <ul className="list-disc list-outside mb-1 pl-5">{children}</ul>,
+                ol: ({ children }) => <ol className="list-decimal list-outside mb-1 pl-5">{children}</ol>,
+                li: ({ children }) => <li className="mb-0.5 [&>p]:inline">{enrich(children)}</li>,
                 // Tables
                 table: ({ children }) => (
                     <div className="overflow-x-auto my-2">
