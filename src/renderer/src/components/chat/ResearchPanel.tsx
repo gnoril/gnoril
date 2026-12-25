@@ -820,7 +820,7 @@ export function ResearchPanel({
                             ) : (
                                 <div
                                     style={{ fontFamily: readingFont }}
-                                    className="prose prose-base dark:prose-invert max-w-none leading-relaxed"
+                                    className="prose prose-lg dark:prose-invert max-w-none leading-relaxed"
                                 >
                                     <MarkdownRenderer
                                         content={brief}
@@ -943,7 +943,7 @@ export function ResearchPanel({
                                             ? 'Give a follow-up instruction… (@ book, # collection)'
                                             : 'Ask a deep cross-book research question… (@ book, # collection)'
                                     }
-                                    className="w-full bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+                                    className="w-full bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
                                 />
                                 {running ? (
                                     <button
