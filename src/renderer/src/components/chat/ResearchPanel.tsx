@@ -761,15 +761,17 @@ export function ResearchPanel({
 
                     {/* Synthesized Brief with Clickable Inline Citations */}
                     {brief && (
-                        <div className="prose prose-sm dark:prose-invert max-w-none">
-                            <MarkdownRenderer
-                                content={brief}
-                                references={markdownRefs}
-                                onNavigate={(loc) => {
-                                    const num = parseInt(loc, 10);
-                                    if (Number.isFinite(num)) handleSelectReference(num);
-                                }}
-                            />
+                        <div className="rounded-xl border border-border bg-muted/15 px-6 py-5 shadow-sm">
+                            <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
+                                <MarkdownRenderer
+                                    content={brief}
+                                    references={markdownRefs}
+                                    onNavigate={(loc) => {
+                                        const num = parseInt(loc, 10);
+                                        if (Number.isFinite(num)) handleSelectReference(num);
+                                    }}
+                                />
+                            </div>
                         </div>
                     )}
                 </div>
