@@ -57,3 +57,52 @@ test('hybrid searches retrieve keywords without help from embeddings', async (t)
     });
   }
 });
+
+test('stopword filtering preserves mid-sentence entities and searchLibrary enforces maxChunkIdByBook', (t) => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE books (id, title, author);
+    CREATE TABLE chunks (id, book_id, chunk_id, chapter_name, text, coordinates_json, embedding);
+    CREATE VIRTUAL TABLE chunks_fts USING fts5(book_id UNINDEXED, chunk_id UNINDEXED, chapter_name, text);
+    INSERT INTO books VALUES ('soul', 'The Soul of a New Machine', 'Tracy Kidder');
+    INSERT INTO chunks VALUES
+      (1, 'soul', 1, 'Ch 1', 'Tom West studied the microcode design carefully.', '{}', NULL),
+      (2, 'soul', 2, 'Ch 2', 'Ed de Castro founded Data General in Hudson.', '{}', NULL),
+      (3, 'soul', 12, 'Ch 9', 'Later spoiler: Eagle shipped on time to customers.', '{}', NULL);
+    INSERT INTO chunks_fts SELECT book_id, chunk_id, chapter_name, text FROM chunks;
+  `);
+
+  const { keywordTokens, searchLibrary } = loadSearch(db);
+  const tokens = keywordTokens('What was the conflict between the engineers and how did Ed de Castro respond in chapter nine?');
+  assert.ok(tokens.includes('Ed'), 'preserves capitalized entity Ed');
+  assert.ok(tokens.includes('Castro'), 'preserves capitalized entity Castro');
+  assert.ok(!tokens.map((x) => x.toLowerCase()).includes('what'), 'filters English stopword what');
+  assert.ok(!tokens.map((x) => x.toLowerCase()).includes('between'), 'filters English stopword between');
+
+  // All-stopword quote fallback ("to be or not to be") still produces tokens
+  const stopOnly = keywordTokens('to be or not to be');
+  assert.ok(stopOnly.length > 0, 'falls back to raw tokens when query is all stopwords');
+
+  // Spoiler ceiling on cross-book searchLibrary
+  const unrestricted = searchLibrary({
+    queryText: 'Castro Eagle',
+    includeAnnotations: false,
+    includeNotes: false,
+  });
+  assert.deepEqual(
+    Array.from(unrestricted.chunks, (c) => c.chunk_id).sort((a, b) => a - b),
+    [2, 12]
+  );
+
+  const spoilerSafe = searchLibrary({
+    queryText: 'Castro Eagle',
+    maxChunkIdByBook: { soul: 5 },
+    includeAnnotations: false,
+    includeNotes: false,
+  });
+  assert.deepEqual(
+    Array.from(spoilerSafe.chunks, (c) => c.chunk_id),
+    [2]
+  );
+});
