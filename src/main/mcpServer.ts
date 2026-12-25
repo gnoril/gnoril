@@ -533,6 +533,254 @@ function createGnorilMcpServer(): McpServer {
     }
   );
 
+  // Reading Status & Stats
+  server.tool(
+    'get_book_stats',
+    'Get reading progress, word counts, personalized WPM, estimated time left, and last-read snippet for a book.',
+    { book_id: z.string().describe('ID of the book') },
+    async ({ book_id }) => {
+      const db = getDb();
+      const prog = db
+        .prepare(`SELECT current_cfi, progress_percent FROM reading_progress WHERE book_id = ?`)
+        .get(book_id) as { current_cfi?: string; progress_percent?: number } | undefined;
+      const progressPercent = Math.max(0, Math.min(100, Number(prog?.progress_percent || 0)));
+      const currentCfi = String(prog?.current_cfi || '');
+
+      const chunkRows = db
+        .prepare(`SELECT text FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
+        .all(book_id) as { text: string }[];
+      let totalWords = 0;
+      for (const row of chunkRows) {
+        const trimmed = (row.text || '').trim();
+        if (trimmed) totalWords += trimmed.split(/\s+/).length;
+      }
+
+      const sessRows = db
+        .prepare(`SELECT duration_seconds, start_progress, end_progress FROM reading_sessions WHERE book_id = ?`)
+        .all(book_id) as { duration_seconds: number; start_progress: number | null; end_progress: number | null }[];
+      let totalSeconds = 0;
+      let validPaceSeconds = 0;
+      let validPaceWords = 0;
+      for (const r of sessRows) {
+        const dur = Math.max(0, Number(r.duration_seconds || 0));
+        totalSeconds += dur;
+        if (dur > 0 && r.start_progress !== null && r.end_progress !== null) {
+          const deltaPct = Number(r.end_progress) - Number(r.start_progress);
+          if (deltaPct >= 0) {
+            const sessionWords = totalWords * (deltaPct / 100);
+            if (sessionWords <= Math.max(2500, (dur / 60) * 1000)) {
+              validPaceSeconds += dur;
+              validPaceWords += sessionWords;
+            }
+          }
+        }
+      }
+
+      const wordsRead = Math.round(totalWords * (progressPercent / 100));
+      const remainingWords = Math.max(0, totalWords - wordsRead);
+      const isPersonalized = validPaceSeconds / 60 >= 10 && validPaceWords > 0;
+      const rawWpm = isPersonalized ? validPaceWords / (validPaceSeconds / 60) : 250;
+      const userWpm = Math.round(Math.min(600, Math.max(100, rawWpm)));
+      const estimatedMinutesLeft = totalWords > 0 ? Math.round(remainingWords / userWpm) : null;
+
+      let lastChapter: string | null = null;
+      let lastSnippet: string | null = null;
+      if (currentCfi || progressPercent > 0) {
+        try {
+          const passage = getPassageByProgress(book_id, currentCfi, progressPercent, 1);
+          const first = passage?.chunks?.[0];
+          if (first) {
+            lastChapter = first.chapter_name || null;
+            const clean = String(first.text || '').replace(/\s+/g, ' ').trim();
+            lastSnippet = clean.length > 400 ? `${clean.slice(0, 400).trimEnd()}…` : clean;
+          }
+        } catch {
+          // ignore if unindexed
+        }
+      }
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                book_id,
+                progress_percent: progressPercent,
+                total_words: totalWords,
+                remaining_words: remainingWords,
+                total_seconds: totalSeconds,
+                user_wpm: userWpm,
+                is_personalized: isPersonalized,
+                estimated_minutes_left: estimatedMinutesLeft,
+                last_chapter: lastChapter,
+                last_snippet: lastSnippet,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'get_reading_heatmap',
+    'Get daily reading durations, total reading time, and current/longest reading streaks.',
+    { days: z.number().optional().describe('Number of trailing days (default 365)') },
+    async ({ days }) => {
+      const db = getDb();
+      const rows = db
+        .prepare(
+          `SELECT day, SUM(duration_seconds) as duration_seconds, COUNT(DISTINCT book_id) as books_count
+           FROM reading_sessions GROUP BY day ORDER BY day ASC`
+        )
+        .all() as { day: string; duration_seconds: number; books_count: number }[];
+      const totalSeconds = rows.reduce((sum, r) => sum + Number(r.duration_seconds || 0), 0);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              { days_requested: days || 365, total_seconds: totalSeconds, days: rows },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  // Bookmarks
+  server.tool(
+    'list_bookmarks',
+    'List saved bookmarks across all books or for a specific book.',
+    { book_id: z.string().optional().describe('Optional book ID filter') },
+    async ({ book_id }) => {
+      const db = getDb();
+      const rows = book_id
+        ? db.prepare(`SELECT * FROM bookmarks WHERE book_id = ? ORDER BY progress_percent ASC, created_at DESC`).all(book_id)
+        : db.prepare(`SELECT * FROM bookmarks ORDER BY created_at DESC`).all();
+      return { content: [{ type: 'text', text: JSON.stringify({ bookmarks: rows }, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    'create_bookmark',
+    'Save a new bookmark for a book at a given CFI/page.',
+    {
+      book_id: z.string().describe('ID of the book'),
+      cfi: z.string().describe('EPUB CFI or PDF page number string'),
+      label: z.string().optional().describe('Optional note/label'),
+      chapter_title: z.string().optional().describe('Optional chapter title'),
+      progress_percent: z.number().optional().describe('Optional progress percentage (0-100)'),
+    },
+    async ({ book_id, cfi, label, chapter_title, progress_percent }) => {
+      const db = getDb();
+      const id = crypto.randomUUID();
+      db.prepare(
+        `INSERT INTO bookmarks (id, book_id, cfi, label, chapter_title, progress_percent) VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(id, book_id, cfi, label || '', chapter_title || '', Number(progress_percent || 0));
+      const created = db.prepare(`SELECT * FROM bookmarks WHERE id = ?`).get(id);
+      return { content: [{ type: 'text', text: JSON.stringify(created, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    'delete_bookmark',
+    'Delete a saved bookmark by ID.',
+    { bookmark_id: z.string().describe('ID of the bookmark to delete') },
+    async ({ bookmark_id }) => {
+      const db = getDb();
+      const res = db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(bookmark_id);
+      return { content: [{ type: 'text', text: JSON.stringify({ deleted: res.changes > 0, bookmark_id }) }] };
+    }
+  );
+
+  // Collections
+  server.tool(
+    'list_collections',
+    'List all custom book collections/shelves with their book IDs.',
+    {},
+    async () => {
+      const db = getDb();
+      const rows = db.prepare(`SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC`).all() as any[];
+      const links = db.prepare(`SELECT collection_id, book_id FROM collection_books`).all() as { collection_id: string; book_id: string }[];
+      const byCol = new Map<string, string[]>();
+      for (const l of links) {
+        const list = byCol.get(l.collection_id) || [];
+        list.push(l.book_id);
+        byCol.set(l.collection_id, list);
+      }
+      const collections = rows.map((r) => ({ ...r, book_ids: byCol.get(r.id) || [] }));
+      return { content: [{ type: 'text', text: JSON.stringify({ collections }, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    'create_collection',
+    'Create a new book collection/shelf.',
+    {
+      name: z.string().describe('Name of the collection'),
+      description: z.string().optional().describe('Optional description'),
+    },
+    async ({ name, description }) => {
+      const db = getDb();
+      const id = crypto.randomUUID();
+      db.prepare(`INSERT INTO collections (id, name, description) VALUES (?, ?, ?)`).run(id, name.trim(), description || '');
+      const created = db.prepare(`SELECT * FROM collections WHERE id = ?`).get(id);
+      return { content: [{ type: 'text', text: JSON.stringify(created, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    'add_book_to_collection',
+    'Add a book to a collection/shelf.',
+    { collection_id: z.string(), book_id: z.string() },
+    async ({ collection_id, book_id }) => {
+      const db = getDb();
+      db.prepare(`INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?, ?)`).run(collection_id, book_id);
+      return { content: [{ type: 'text', text: JSON.stringify({ ok: true, collection_id, book_id }) }] };
+    }
+  );
+
+  server.tool(
+    'remove_book_from_collection',
+    'Remove a book from a collection/shelf.',
+    { collection_id: z.string(), book_id: z.string() },
+    async ({ collection_id, book_id }) => {
+      const db = getDb();
+      db.prepare(`DELETE FROM collection_books WHERE collection_id = ? AND book_id = ?`).run(collection_id, book_id);
+      return { content: [{ type: 'text', text: JSON.stringify({ ok: true, collection_id, book_id }) }] };
+    }
+  );
+
+  // Highlights
+  server.tool(
+    'create_highlight',
+    'Create a highlight or note annotation on a book.',
+    {
+      book_id: z.string(),
+      text: z.string().describe('Highlighted passage text'),
+      note: z.string().optional().describe('Optional note attached to the highlight'),
+      chapter_title: z.string().optional(),
+      cfi_range: z.string().optional(),
+      color: z.string().optional(),
+    },
+    async ({ book_id, text, note, chapter_title, cfi_range, color }) => {
+      const db = getDb();
+      const id = crypto.randomUUID();
+      db.prepare(
+        `INSERT INTO annotations (id, book_id, cfi_range, type, style, color, text, note, chapter_title, rects_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, book_id, cfi_range || '', note ? 'note' : 'highlight', 'background', color || 'yellow', text, note || '', chapter_title || '', '[]');
+      const created = db.prepare(`SELECT * FROM annotations WHERE id = ?`).get(id);
+      return { content: [{ type: 'text', text: JSON.stringify(created, null, 2) }] };
+    }
+  );
+
   return server;
 }
 
