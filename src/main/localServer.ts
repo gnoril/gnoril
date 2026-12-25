@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { getDb, getUploadsDir, float32ToBuffer } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
+import { getCachedChapterSummaries } from './chapterSummaries';
 import { getPassageByProgress, searchLibrary } from './search';
 import { embedQuery } from './embeddings';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
@@ -476,6 +477,12 @@ export async function startLocalServer(): Promise<number> {
           });
 
           return sendJson(req, res, 200, { query: q, results });
+        }
+
+        if (sub === 'chapter-summaries' && req.method === 'GET') {
+          const maxChunkId = Number(url.searchParams.get('max_chunk_id') || 0);
+          const summaries = getCachedChapterSummaries(bookId, maxChunkId > 0 ? maxChunkId : undefined);
+          return sendJson(req, res, 200, { book_id: bookId, summaries });
         }
 
         if (sub === 'stats' && req.method === 'GET') {
