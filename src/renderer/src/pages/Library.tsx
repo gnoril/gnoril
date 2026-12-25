@@ -113,6 +113,23 @@ export function Library() {
     const [newCollectionName, setNewCollectionName] = useState('');
     const [collectionTargetBook, setCollectionTargetBook] = useState<UIBook | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (activeTab !== 'library') return;
+            const target = e.target as HTMLElement | null;
+            if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
+                return;
+            }
+            if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [activeTab]);
 
     const { getAnnotations } = useBookStore();
     const { checkAuth } = useAuthStore();
@@ -576,8 +593,9 @@ export function Library() {
                     <div className="flex-1 max-w-xl relative mx-4">
                         <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                         <input
+                            ref={searchInputRef}
                             type="text"
-                            placeholder="Search your library..."
+                            placeholder="Search your library... (/)"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             className="w-full pl-9 pr-8 py-2 bg-muted/20 border border-border rounded-md text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary/50 focus:bg-background transition-colors"
@@ -782,7 +800,7 @@ export function Library() {
                                                     >
                                                         <button
                                                             type="button"
-                                                            onClick={() => handleOpenBook(bId)}
+                                                            onClick={() => navigate(`/book/${bId}`, { state: { jumpToCfi: bm.cfi } })}
                                                             className="flex-1 min-w-0 text-left space-y-0.5"
                                                         >
                                                             <div className="flex items-center justify-between gap-2">

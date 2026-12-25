@@ -55,6 +55,7 @@ interface EpubReaderProps {
     onChatSessionChange?: (sessionId: string) => void;
     onProgressChange?: (progress: number) => void;
     onUserActivity?: () => void;
+    initialJumpCfi?: string | null;
 }
 
 interface Selection {
@@ -77,7 +78,8 @@ export default function EpubReader({
     onCloseSidebar,
     onChatSessionChange: _onChatSessionChange,
     onProgressChange,
-    onUserActivity
+    onUserActivity,
+    initialJumpCfi
 }: EpubReaderProps) {
     const viewerRef = useRef<HTMLDivElement>(null);
     const [_book, setBook] = useState<Book | null>(null);
@@ -1303,6 +1305,27 @@ export default function EpubReader({
                 doc.addEventListener('keydown', notifyActivity, { passive: true });
                 doc.addEventListener('wheel', notifyActivity, { passive: true });
                 doc.addEventListener('scroll', notifyActivity, { passive: true });
+                // Forward non-input keystrokes from inside the EPUB iframe to the parent window
+                // so Ctrl+K, ?, /, h/l, gg/G, t, c, m, s work while focused inside the book.
+                doc.addEventListener('keydown', (e: KeyboardEvent) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
+                        return;
+                    }
+                    if ((e.metaKey || e.ctrlKey) && ['k', 'f', '=', '+', '-', '0'].includes(e.key.toLowerCase())) {
+                        e.preventDefault();
+                    }
+                    window.dispatchEvent(new KeyboardEvent('keydown', {
+                        key: e.key,
+                        code: e.code,
+                        ctrlKey: e.ctrlKey,
+                        metaKey: e.metaKey,
+                        shiftKey: e.shiftKey,
+                        altKey: e.altKey,
+                        bubbles: true,
+                        cancelable: true,
+                    }));
+                });
             }
             if (win) {
                 win.addEventListener('scroll', notifyActivity, { passive: true });
@@ -1581,6 +1604,15 @@ export default function EpubReader({
 
         return () => clearTimeout(timer);
     }, [isChatOpen, rendition, sidebarWidth]);
+
+    const hasJumpedInitialRef = useRef(false);
+    useEffect(() => {
+        if (!rendition || !initialJumpCfi || hasJumpedInitialRef.current) return;
+        hasJumpedInitialRef.current = true;
+        currentCfiRef.current = initialJumpCfi;
+        pendingAnchorCfiRef.current = initialJumpCfi;
+        rendition.display(initialJumpCfi);
+    }, [rendition, initialJumpCfi]);
 
     const handleSearchSelect = (hit: InBookSearchHit) => {
         const target = hit.xhtml_path || hit.cfi || '';

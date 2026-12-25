@@ -43,6 +43,7 @@ interface PdfReaderProps {
     onCloseSidebar?: () => void;
     onChatSessionChange?: (sessionId: string) => void;
     onProgressChange?: (progress: number) => void;
+    initialJumpCfi?: string | null;
 }
 
 export default function PdfReader({
@@ -57,7 +58,8 @@ export default function PdfReader({
     onOpenHighlights,
     onCloseSidebar,
     onChatSessionChange,
-    onProgressChange
+    onProgressChange,
+    initialJumpCfi
 }: PdfReaderProps) {
     // State initialization
     const [numPages, setNumPages] = useState<number>(0);
@@ -431,6 +433,17 @@ export default function PdfReader({
             onProgressChange?.(progress);
         }
     }, [progress, onProgressChange, hasRestored, currentPage, bookId, scale, updateReadingProgress]);
+    const hasJumpedInitialRef = useRef(false);
+    useEffect(() => {
+        if (!initialJumpCfi || numPages <= 0 || hasJumpedInitialRef.current) return;
+        const page = parseInt(initialJumpCfi, 10);
+        if (!isNaN(page) && page > 0 && page <= numPages) {
+            hasJumpedInitialRef.current = true;
+            setCurrentPage(page);
+            setHasRestored(true);
+        }
+    }, [initialJumpCfi, numPages]);
+
     const handleSearchSelect = (hit: InBookSearchHit) => {
         if (hit.page && hit.page > 0) {
             setCurrentPage(hit.page);
