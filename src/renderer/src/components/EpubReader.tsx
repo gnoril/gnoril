@@ -1813,6 +1813,7 @@ export default function EpubReader({
                             <SelectionMenu
                                 x={selection.x}
                                 y={selection.y}
+                                selectedText={selection.text}
                                 onHighlight={handleHighlight}
                                 onAddNote={handleAddNote}
                                 onAddToChat={handleAddToChat}
