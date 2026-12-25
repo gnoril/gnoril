@@ -343,3 +343,76 @@ test('clarifyResearchQuery validates structured questions with Zod (#85)', async
   assert.equal(res.questions[0].id, 'q1');
   assert.deepEqual(Array.from(res.questions[0].options), ['Engineering leadership', 'Individualism vs management']);
 });
+
+test('edit-only follow-ups skip planning and sub-agent retrieval and jump straight to surgical patching', async (t) => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE books (id, title, author, file_type, toc_json, last_opened_at);
+    CREATE TABLE reading_progress (book_id, current_cfi, progress_percent);
+    CREATE TABLE chunks (id, book_id, chunk_id, chapter_name, text, coordinates_json, embedding);
+    INSERT INTO books VALUES ('b1', 'The Soul of a New Machine', 'Tracy Kidder', 'epub', '[]', '2026-01-01');
+  `);
+
+  let llmCallCount = 0;
+  class PatchOnlyFakeOpenAI {
+    constructor() {
+      this.chat = {
+        completions: {
+          create: async (opts) => {
+            llmCallCount += 1;
+            const sys = String(opts.messages?.[0]?.content || '');
+            assert.ok(sys.includes('surgical line-by-line edit'), 'calls ONLY the surgical patcher');
+            return {
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      summary: 'Removed Open Questions section',
+                      patches: [{ op: 'delete', start_line: 4, end_line: 5 }],
+                    }),
+                  },
+                },
+              ],
+            };
+          },
+        },
+      };
+    }
+  }
+
+  const { isPureBriefEditFollowUp, streamDeepResearch } = loadResearchModule({
+    db,
+    fakeOpenAI: PatchOnlyFakeOpenAI,
+  });
+
+  assert.equal(isPureBriefEditFollowUp('remove the Open Questions section'), true);
+  assert.equal(isPureBriefEditFollowUp('delete the second bullet under Key Findings'), true);
+  assert.equal(isPureBriefEditFollowUp('remove the intro and add quotes from chapter 4'), false);
+
+  const events = [];
+  await streamDeepResearch({
+    query: 'remove the Open Questions section',
+    previousBrief: ['# Summary', 'Eagle shipped [1].', '', '## Open Questions', '- What happened next?'].join('\n'),
+    previousReferences: [
+      {
+        index: 1,
+        id: 'b1_chunk_3',
+        book_id: 'b1',
+        book_title: 'The Soul of a New Machine',
+        book_author: 'Tracy Kidder',
+        chapter_name: 'Ch 1',
+        chunk_id: 3,
+        text: 'Eagle shipped.',
+        score: 0.9,
+      },
+    ],
+    onEvent: (e) => events.push(e),
+  });
+
+  assert.equal(llmCallCount, 1, 'makes only 1 LLM call (zero planner/sub-agent/gap-check calls)');
+  assert.equal(events.some((e) => e.type === 'sub_task_start'), false);
+  const patchEvt = events.find((e) => e.type === 'patch');
+  assert.ok(patchEvt);
+  assert.equal(patchEvt.patched_brief, ['# Summary', 'Eagle shipped [1].', ''].join('\n'));
+});
