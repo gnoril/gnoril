@@ -707,10 +707,10 @@ export function GlobalChatPage() {
                                 >
                                     <div
                                         style={msg.role === 'assistant' ? { fontFamily: readingFont } : undefined}
-                                        className={`max-w-[85%] leading-relaxed ${
+                                        className={`max-w-[85%] leading-7 ${
                                             msg.role === 'user'
-                                                ? 'rounded-xl px-4 py-2.5 text-sm bg-primary text-primary-foreground'
-                                                : 'py-1.5 text-[15px] text-foreground'
+                                                ? 'rounded-xl px-4 py-2.5 text-[15px] bg-primary text-primary-foreground'
+                                                : 'py-1.5 text-[17px] text-foreground'
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
@@ -789,7 +789,7 @@ export function GlobalChatPage() {
                                     books={libraryBooks}
                                     collections={collections}
                                     placeholder="Ask a question across your books… (@ book, # collection)"
-                                    className="w-full pl-5 pr-14 py-4 rounded-xl bg-muted/25 border border-border text-[15px] focus:outline-none focus:border-primary/50"
+                                    className="w-full pl-5 pr-14 py-4 rounded-xl bg-muted/25 border border-border text-base focus:outline-none focus:border-primary/50"
                                 />
                                 <button
                                     type="submit"
