@@ -10,7 +10,6 @@ import {
     FiExternalLink,
     FiGitCommit,
     FiLoader,
-    FiPlus,
     FiRotateCcw,
     FiSend,
     FiSquare,
@@ -897,17 +896,6 @@ export function ResearchPanel({
                         </div>
 
                         <div className="flex items-center gap-2">
-                            {(brief || pendingQuery) && !running && (
-                                <button
-                                    type="button"
-                                    onClick={resetResearch}
-                                    className="shrink-0 p-2 rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                                    title="Start a fresh research brief"
-                                    aria-label="Start a fresh research brief"
-                                >
-                                    <FiPlus className="w-4 h-4" />
-                                </button>
-                            )}
                             <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 focus-within:border-primary/50 focus-within:bg-background transition-colors">
                                 <input
                                     autoFocus
