@@ -2,7 +2,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { getDb, getUploadsDir } from './db';
+import { getDb, getUploadsDir, float32ToBuffer } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
 import { getPassageByProgress, searchLibrary } from './search';
@@ -690,6 +690,14 @@ export async function startLocalServer(): Promise<number> {
             body.rects_json || body.rectsJson || '[]'
           );
           const created = db.prepare(`SELECT * FROM annotations WHERE id = ?`).get(id);
+          const embedText = [body.text || '', body.note || ''].filter(Boolean).join('\n').trim();
+          if (embedText.length >= 4) {
+            void embedQuery(embedText)
+              .then((vec) => {
+                db.prepare(`UPDATE annotations SET embedding = ? WHERE id = ?`).run(float32ToBuffer(vec), id);
+              })
+              .catch(() => {});
+          }
           return sendJson(req, res, 200, created);
         }
       }
