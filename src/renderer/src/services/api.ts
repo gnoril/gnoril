@@ -488,6 +488,44 @@ export interface InBookSearchHit {
     cfi: string | null;
 }
 
+export interface BookmarkItem {
+    id: string;
+    book_id: string;
+    cfi: string;
+    label: string;
+    chapter_title: string;
+    progress_percent: number;
+    created_at: string;
+}
+
+export async function fetchBookmarks(bookId: string): Promise<{ bookmarks: BookmarkItem[] }> {
+    const response = await fetchWithAuth(`/bookmarks?book_id=${encodeURIComponent(bookId)}`);
+    if (!response.ok) throw new Error('Failed to fetch bookmarks');
+    return response.json();
+}
+
+export async function createBookmark(data: {
+    book_id: string;
+    cfi: string;
+    label?: string;
+    chapter_title?: string;
+    progress_percent?: number;
+}): Promise<BookmarkItem> {
+    const response = await fetchWithAuth('/bookmarks', {
+        method: 'POST',
+        body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error('Failed to create bookmark');
+    return response.json();
+}
+
+export async function deleteBookmark(bookmarkId: string): Promise<void> {
+    const response = await fetchWithAuth(`/bookmarks/${encodeURIComponent(bookmarkId)}`, {
+        method: 'DELETE',
+    });
+    if (!response.ok) throw new Error('Failed to delete bookmark');
+}
+
 export async function searchInBook(bookId: string, query: string, limit = 40): Promise<{ query: string; results: InBookSearchHit[] }> {
     const response = await fetchWithAuth(
         `/books/${encodeURIComponent(bookId)}/search?q=${encodeURIComponent(query)}&limit=${limit}`

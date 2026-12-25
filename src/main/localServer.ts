@@ -616,6 +616,52 @@ export async function startLocalServer(): Promise<number> {
         }
       }
 
+      // Bookmarks
+      if (pathname === '/bookmarks') {
+        if (req.method === 'GET') {
+          const bookId = url.searchParams.get('book_id') || '';
+          const rows = bookId
+            ? db
+                .prepare(`SELECT * FROM bookmarks WHERE book_id = ? ORDER BY progress_percent ASC, created_at DESC`)
+                .all(bookId)
+            : db
+                .prepare(`SELECT * FROM bookmarks ORDER BY created_at DESC`)
+                .all();
+          return sendJson(req, res, 200, { bookmarks: rows });
+        }
+        if (req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          const bookId = String(body.book_id || '').trim();
+          const cfi = String(body.cfi || '').trim();
+          if (!bookId || !cfi) {
+            return sendJson(req, res, 400, { error: 'book_id and cfi are required' });
+          }
+          const id = body.id || crypto.randomUUID();
+          db.prepare(
+            `INSERT INTO bookmarks (id, book_id, cfi, label, chapter_title, progress_percent)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          ).run(
+            id,
+            bookId,
+            cfi,
+            String(body.label || '').trim(),
+            String(body.chapter_title || '').trim(),
+            Number(body.progress_percent || 0)
+          );
+          const created = db.prepare(`SELECT * FROM bookmarks WHERE id = ?`).get(id);
+          return sendJson(req, res, 201, created);
+        }
+      }
+
+      const bmMatch = pathname.match(/^\/bookmarks\/([^/]+)$/);
+      if (bmMatch && req.method === 'DELETE') {
+        const id = decodeURIComponent(bmMatch[1]);
+        db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(id);
+        res.writeHead(204, corsHeaders(req));
+        res.end();
+        return;
+      }
+
       // Annotations
       if (pathname === '/annotations') {
         if (req.method === 'GET') {

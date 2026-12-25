@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { Button } from "@/components/ui/button";
-import { FiX, FiSettings, FiMessageSquare, FiBook, FiSearch } from 'react-icons/fi';
+import { FiX, FiSettings, FiMessageSquare, FiBook, FiSearch, FiBookmark } from 'react-icons/fi';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface ReaderHeaderProps {
@@ -16,12 +16,15 @@ interface ReaderHeaderProps {
     onToggleChat: () => void;
     onToggleTOC?: () => void;
     onToggleSearch?: () => void;
+    onToggleBookmarks?: () => void;
     onTitleClick?: () => void;
 
     // State
     isChatOpen: boolean;
     isTocOpen?: boolean;
     isSearchOpen?: boolean;
+    isBookmarksOpen?: boolean;
+    isCurrentBookmarked?: boolean;
 
     // Slots
     leftControls?: React.ReactNode;
@@ -39,10 +42,13 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
     onToggleChat,
     onToggleTOC,
     onToggleSearch,
+    onToggleBookmarks,
     onTitleClick,
     isChatOpen,
     isTocOpen,
     isSearchOpen,
+    isBookmarksOpen,
+    isCurrentBookmarked,
     leftControls,
     className
 }) => {
@@ -95,11 +101,35 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
             {/* Right Controls (revealed on header / top-right hover, focus, or when a panel is open) */}
             <div
                 className={`absolute right-4 top-4 flex gap-2 transition-opacity duration-200 ${
-                    isChatOpen || isTocOpen || isSearchOpen
+                    isChatOpen || isTocOpen || isSearchOpen || isBookmarksOpen
                         ? 'opacity-100'
                         : 'opacity-0 group-hover/header:opacity-100 hover:opacity-100 focus-within:opacity-100'
                 }`}
             >
+                {onToggleBookmarks && (
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={onToggleBookmarks}
+                                    className={`border border-border hover:bg-accent ${
+                                        isBookmarksOpen
+                                            ? 'bg-primary text-primary-foreground'
+                                            : isCurrentBookmarked
+                                            ? 'bg-background text-amber-500 border-amber-500/40'
+                                            : 'bg-background'
+                                    }`}
+                                >
+                                    <FiBookmark size={18} className={isCurrentBookmarked ? 'fill-current' : ''} />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent><p>Bookmarks</p></TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                )}
+
                 {onToggleSearch && (
                     <TooltipProvider>
                         <Tooltip>

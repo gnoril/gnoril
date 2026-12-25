@@ -204,6 +204,18 @@ export function getDb(): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_reading_sessions_day ON reading_sessions(day);
     CREATE INDEX IF NOT EXISTS idx_reading_sessions_book ON reading_sessions(book_id);
 
+    CREATE TABLE IF NOT EXISTS bookmarks (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL DEFAULT 'local-user',
+      cfi TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      chapter_title TEXT NOT NULL DEFAULT '',
+      progress_percent REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON bookmarks(book_id);
+
     INSERT OR IGNORE INTO user_settings (user_id, theme, sidebar_collapsed, reader_config_json, version)
     VALUES ('local-user', 'light', 0, '{}', 1);
   `);
