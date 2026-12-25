@@ -6,7 +6,12 @@ import { getDb, getUploadsDir, float32ToBuffer } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
 import { getCachedChapterSummaries } from './chapterSummaries';
-import { streamDeepResearch } from './research';
+import {
+  clarifyResearchQuery,
+  streamDeepResearch,
+  type ResearchReference,
+  type ResearchStreamEvent,
+} from './research';
 import { getPassageByProgress, searchLibrary } from './search';
 import { embedQuery } from './embeddings';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
@@ -796,7 +801,79 @@ export async function startLocalServer(): Promise<number> {
         return sendJson(req, res, 200, results);
       }
 
-      // Streaming Chat SSE
+      // Research Pre-Plan Clarify (#85) & Persistent Research Runs
+      if (req.method === 'POST' && pathname === '/research/clarify') {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const query = String(body.query || '').trim();
+        if (!query) {
+          return sendJson(req, res, 400, { error: 'query is required' });
+        }
+        const bookIds: string[] | undefined =
+          Array.isArray(body.book_ids) && body.book_ids.length > 0
+            ? body.book_ids.map(String)
+            : undefined;
+        const ac = new AbortController();
+        const onClose = () => ac.abort();
+        req.on('close', onClose);
+        try {
+          const result = await clarifyResearchQuery({ query, bookIds, signal: ac.signal });
+          return sendJson(req, res, 200, result);
+        } catch {
+          return sendJson(req, res, 200, { needsClarification: false, questions: [] });
+        } finally {
+          req.off('close', onClose);
+        }
+      }
+
+      if (req.method === 'GET' && pathname === '/research/runs') {
+        const rows = db
+          .prepare(
+            `SELECT id, title, query, spoiler_free, book_ids_json, created_at, updated_at
+             FROM research_runs
+             ORDER BY updated_at DESC
+             LIMIT 50`
+          )
+          .all() as any[];
+        const runs = rows.map((r) => ({
+          id: r.id,
+          title: r.title,
+          query: r.query,
+          spoiler_free: Boolean(r.spoiler_free),
+          book_ids: JSON.parse(r.book_ids_json || '[]'),
+          created_at: r.created_at,
+          updated_at: r.updated_at,
+        }));
+        return sendJson(req, res, 200, { runs });
+      }
+
+      const researchRunMatch = pathname.match(/^\/research\/runs\/([^/]+)$/);
+      if (researchRunMatch) {
+        const runId = decodeURIComponent(researchRunMatch[1]);
+        if (req.method === 'GET') {
+          const row = db.prepare(`SELECT * FROM research_runs WHERE id = ?`).get(runId) as any;
+          if (!row) return sendJson(req, res, 404, { error: 'Research run not found' });
+          return sendJson(req, res, 200, {
+            id: row.id,
+            title: row.title,
+            query: row.query,
+            brief: row.brief,
+            tasks: JSON.parse(row.tasks_json || '[]'),
+            references: JSON.parse(row.refs_json || '[]'),
+            book_ids: JSON.parse(row.book_ids_json || '[]'),
+            spoiler_free: Boolean(row.spoiler_free),
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+          });
+        }
+        if (req.method === 'DELETE') {
+          db.prepare(`DELETE FROM research_runs WHERE id = ?`).run(runId);
+          res.writeHead(204, corsHeaders(req));
+          res.end();
+          return;
+        }
+      }
+
+      // Streaming Deep Research SSE
       if (req.method === 'POST' && pathname === '/research/stream') {
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
         const query = String(body.query || '').trim();
@@ -804,14 +881,22 @@ export async function startLocalServer(): Promise<number> {
           return sendJson(req, res, 400, { error: 'query is required' });
         }
 
-        const bookIds: string[] | undefined = Array.isArray(body.book_ids) && body.book_ids.length > 0
-          ? body.book_ids.map(String)
+        const bookIds: string[] | undefined =
+          Array.isArray(body.book_ids) && body.book_ids.length > 0
+            ? body.book_ids.map(String)
+            : undefined;
+        const spoilerFree = Boolean(body.spoiler_free);
+        const runId = body.run_id ? String(body.run_id) : crypto.randomUUID();
+        const previousBrief = body.previous_brief ? String(body.previous_brief) : undefined;
+        const previousReferences: ResearchReference[] | undefined = Array.isArray(body.previous_references)
+          ? body.previous_references
           : undefined;
+
         const bookRows = bookIds
           ? (db
               .prepare(`SELECT title FROM books WHERE id IN (${bookIds.map(() => '?').join(',')})`)
               .all(...bookIds) as { title: string }[])
-          : (db.prepare(`SELECT title FROM books LIMIT 20`).all() as { title: string }[]);
+          : (db.prepare(`SELECT title FROM books WHERE id != '__library__' LIMIT 20`).all() as { title: string }[]);
         const bookTitles = bookRows.map((b) => b.title).filter(Boolean);
 
         res.writeHead(200, {
@@ -828,13 +913,113 @@ export async function startLocalServer(): Promise<number> {
         req.on('close', onClose);
         res.on('close', onClose);
 
+        let accumulatedBrief = '';
+        let latestRefs: ResearchReference[] = previousReferences || [];
+        const trackedTasks = new Map<
+          number,
+          { id: number; question: string; done: boolean; sourceCount: number; finding?: string; steps: string[] }
+        >();
+
+        const persistResearchRun = () => {
+          if (!accumulatedBrief.trim()) return;
+          try {
+            const existing = db
+              .prepare(`SELECT id, title, query, tasks_json FROM research_runs WHERE id = ?`)
+              .get(runId) as { id: string; title: string; query: string; tasks_json: string } | undefined;
+            const title = existing?.title || (query.length > 56 ? `${query.slice(0, 56)}…` : query);
+            const rootQuery = existing?.query || query;
+            const tasksArr = Array.from(trackedTasks.values()).sort((a, b) => a.id - b.id);
+            const nextTasksJson =
+              tasksArr.length > 0 ? JSON.stringify(tasksArr) : existing?.tasks_json || '[]';
+            if (existing) {
+              db.prepare(
+                `UPDATE research_runs
+                 SET brief = ?, tasks_json = ?, refs_json = ?, book_ids_json = ?, spoiler_free = ?, updated_at = datetime('now')
+                 WHERE id = ?`
+              ).run(
+                accumulatedBrief,
+                nextTasksJson,
+                JSON.stringify(latestRefs),
+                JSON.stringify(bookIds || []),
+                spoilerFree ? 1 : 0,
+                runId
+              );
+            } else {
+              db.prepare(
+                `INSERT INTO research_runs (id, title, query, brief, tasks_json, refs_json, book_ids_json, spoiler_free)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+              ).run(
+                runId,
+                title,
+                rootQuery,
+                accumulatedBrief,
+                JSON.stringify(tasksArr),
+                JSON.stringify(latestRefs),
+                JSON.stringify(bookIds || []),
+                spoilerFree ? 1 : 0
+              );
+            }
+          } catch (err) {
+            console.warn('[LocalServer] Failed to persist research_run:', err);
+          }
+        };
+
         try {
           await streamDeepResearch({
             query,
             bookIds,
             bookTitles,
+            spoilerFree,
+            clarifications: body.clarifications,
+            previousBrief,
+            previousReferences,
+            surgicalPatch: body.surgical_patch !== false,
             signal: ac.signal,
-            onEvent: (event) => {
+            onEvent: (event: ResearchStreamEvent) => {
+              if (event.type === 'plan' && Array.isArray(event.plan)) {
+                event.plan.forEach((q, idx) => {
+                  trackedTasks.set(idx + 1, {
+                    id: idx + 1,
+                    question: q,
+                    done: false,
+                    sourceCount: 0,
+                    steps: [],
+                  });
+                });
+              } else if (event.type === 'sub_task_start' && event.task_id) {
+                if (!trackedTasks.has(event.task_id)) {
+                  trackedTasks.set(event.task_id, {
+                    id: event.task_id,
+                    question: event.question || '',
+                    done: false,
+                    sourceCount: 0,
+                    steps: [],
+                  });
+                }
+              } else if (event.type === 'sub_task_step' && event.task_id && event.step) {
+                const t = trackedTasks.get(event.task_id);
+                if (t) t.steps.push(event.step);
+              } else if (event.type === 'sub_task_done' && event.task_id) {
+                const prev = trackedTasks.get(event.task_id);
+                trackedTasks.set(event.task_id, {
+                  id: event.task_id,
+                  question: event.question || prev?.question || '',
+                  done: true,
+                  sourceCount: Array.isArray(event.source_indices) ? event.source_indices.length : 0,
+                  finding: event.finding,
+                  steps: prev?.steps || [],
+                });
+              } else if (event.type === 'references' && Array.isArray(event.references)) {
+                latestRefs = event.references;
+              } else if (event.type === 'delta' && event.delta) {
+                accumulatedBrief += event.delta;
+              } else if (event.type === 'patch' && event.patched_brief) {
+                accumulatedBrief = event.patched_brief;
+              } else if (event.type === 'done') {
+                persistResearchRun();
+                event = { ...event, run_id: runId };
+              }
+
               if (!res.writableEnded && !ac.signal.aborted) {
                 res.write(`data: ${JSON.stringify(event)}\n\n`);
               }

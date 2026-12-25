@@ -60,12 +60,17 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, ref
             remarkPlugins={[remarkGfm, remarkMath]}
             rehypePlugins={[rehypeKatex]}
             components={{
+                // Headings (Tailwind preflight resets h1-h4 to body size outside .prose)
+                h1: ({ children }) => <h1 className="text-lg font-bold tracking-tight mt-3 mb-1.5 first:mt-0">{enrich(children)}</h1>,
+                h2: ({ children }) => <h2 className="text-base font-semibold tracking-tight mt-3 mb-1 first:mt-0">{enrich(children)}</h2>,
+                h3: ({ children }) => <h3 className="text-sm font-semibold mt-2.5 mb-1 first:mt-0">{enrich(children)}</h3>,
+                h4: ({ children }) => <h4 className="text-xs font-semibold uppercase tracking-wide text-foreground/80 mt-2 mb-0.5 first:mt-0">{enrich(children)}</h4>,
                 // Compact spacing for paragraphs
                 p: ({ children }) => <p className="mb-1 last:mb-0">{enrich(children)}</p>,
                 // Lists
-                ul: ({ children }) => <ul className="list-disc list-inside mb-1 ml-2">{children}</ul>,
-                ol: ({ children }) => <ol className="list-decimal list-inside mb-1 ml-2">{children}</ol>,
-                li: ({ children }) => <li className="mb-0.5">{enrich(children)}</li>,
+                ul: ({ children }) => <ul className="list-disc list-outside mb-1 pl-5">{children}</ul>,
+                ol: ({ children }) => <ol className="list-decimal list-outside mb-1 pl-5">{children}</ol>,
+                li: ({ children }) => <li className="mb-0.5 [&>p]:inline">{enrich(children)}</li>,
                 // Tables
                 table: ({ children }) => (
                     <div className="overflow-x-auto my-2">

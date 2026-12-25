@@ -228,6 +228,21 @@ export function getDb(): Database.Database {
     );
     CREATE INDEX IF NOT EXISTS idx_chapter_summaries_book ON chapter_summaries(book_id);
 
+    CREATE TABLE IF NOT EXISTS research_runs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'local-user',
+      title TEXT NOT NULL,
+      query TEXT NOT NULL,
+      brief TEXT NOT NULL DEFAULT '',
+      tasks_json TEXT NOT NULL DEFAULT '[]',
+      refs_json TEXT NOT NULL DEFAULT '[]',
+      book_ids_json TEXT NOT NULL DEFAULT '[]',
+      spoiler_free INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_research_runs_updated ON research_runs(updated_at DESC);
+
     INSERT OR IGNORE INTO user_settings (user_id, theme, sidebar_collapsed, reader_config_json, version)
     VALUES ('local-user', 'light', 0, '{}', 1);
   `);

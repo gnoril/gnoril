@@ -8,9 +8,10 @@ import {
     FiPlus,
     FiSend,
     FiSettings,
+    FiTrash2,
 } from 'react-icons/fi';
 import { Highlighter } from 'lucide-react';
-import { ResearchPanel } from '@/components/chat/ResearchPanel';
+import { ResearchPanel, type ResearchRunSummary } from '@/components/chat/ResearchPanel';
 import {
     GLOBAL_CHAT_BOOK_ID,
     fetchBooks,
@@ -20,8 +21,14 @@ import {
     type LibrarySearchChunk,
 } from '@/services/api';
 import { fetchWithAuth } from '@/stores/kratosAuthStore';
+import { injectReadingFont, normalizeReadingFont, DEFAULT_READING_FONT } from '@/lib/readingFonts';
 import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
 import { CitationPreview } from '@/components/chat/CitationPreview';
+import {
+    MentionAutocompleteInput,
+    type MentionBookOption,
+    type MentionCollectionOption,
+} from '@/components/chat/MentionAutocompleteInput';
 
 interface GlobalSession {
     id: string;
@@ -133,10 +140,16 @@ function parseCitations(
 export function GlobalChatPage() {
     const navigate = useNavigate();
     const [sessions, setSessions] = useState<GlobalSession[]>([]);
+    const [researchRuns, setResearchRuns] = useState<ResearchRunSummary[]>([]);
+    const [activeResearchRunId, setActiveResearchRunId] = useState<string | null>(null);
+    const [newResearchSignal, setNewResearchSignal] = useState(0);
     const [chatMode, setChatMode] = useState<'chat' | 'research'>('chat');
     const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
     const [messages, setMessages] = useState<GlobalMessage[]>([]);
     const [bookTitles, setBookTitles] = useState<Record<string, string>>({});
+    const [libraryBooks, setLibraryBooks] = useState<MentionBookOption[]>([]);
+    const [collections, setCollections] = useState<MentionCollectionOption[]>([]);
+    const [readingFont, setReadingFont] = useState<string>(DEFAULT_READING_FONT);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [selectedChunk, setSelectedChunk] = useState<LibrarySearchChunk | null>(null);
@@ -147,21 +160,50 @@ export function GlobalChatPage() {
         let cancelled = false;
         (async () => {
             try {
-                const [booksRes, sessionsRes] = await Promise.all([
+                const [booksRes, sessionsRes, runsRes, colsRes, settingsRes] = await Promise.all([
                     fetchBooks().catch(() => ({ books: [] })),
                     fetchChatSessions(GLOBAL_CHAT_BOOK_ID),
+                    fetchWithAuth('/research/runs')
+                        .then((r) => (r.ok ? r.json() : { runs: [] }))
+                        .catch(() => ({ runs: [] })),
+                    fetchWithAuth('/collections')
+                        .then((r) => (r.ok ? r.json() : { collections: [] }))
+                        .catch(() => ({ collections: [] })),
+                    fetchWithAuth('/settings')
+                        .then((r) => (r.ok ? r.json() : null))
+                        .catch(() => null),
                 ]);
                 if (cancelled) return;
+                const savedFont = settingsRes?.reader_config?.fontFamily || settingsRes?.reader_config_json?.fontFamily;
+                const normalizedFont = normalizeReadingFont(typeof savedFont === 'string' ? savedFont : undefined);
+                setReadingFont(normalizedFont);
+                injectReadingFont(document, normalizedFont).catch(() => {});
                 const map: Record<string, string> = {};
+                const bookOpts: MentionBookOption[] = [];
                 for (const b of booksRes.books || []) {
-                    if (b.id && b.title) map[b.id] = b.title;
+                    if (b.id && b.title) {
+                        map[b.id] = b.title;
+                        if (b.id !== GLOBAL_CHAT_BOOK_ID) {
+                            bookOpts.push({ id: b.id, title: b.title, author: b.author });
+                        }
+                    }
                 }
                 setBookTitles(map);
+                setLibraryBooks(bookOpts);
+                if (Array.isArray(colsRes?.collections)) {
+                    setCollections(colsRes.collections);
+                }
 
                 const list: GlobalSession[] = sessionsRes.sessions || [];
                 setSessions(list);
                 if (list.length > 0) {
                     setActiveSessionId(list[0].id);
+                }
+
+                const rList: ResearchRunSummary[] = runsRes.runs || [];
+                setResearchRuns(rList);
+                if (rList.length > 0) {
+                    setActiveResearchRunId(rList[0].id);
                 }
             } catch (err) {
                 console.error('Failed to load global chat sessions:', err);
@@ -202,6 +244,73 @@ export function GlobalChatPage() {
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
+
+    // Keyboard shortcuts: Cmd/Ctrl+N for new session in active mode, Cmd/Ctrl+Shift+N for new research brief
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+            if (e.key.toLowerCase() !== 'n') return;
+            e.preventDefault();
+            if (e.shiftKey || chatMode === 'research') {
+                setChatMode('research');
+                setActiveResearchRunId(null);
+                setSelectedChunk(null);
+                setNewResearchSignal((n) => n + 1);
+            } else {
+                createChatSession(GLOBAL_CHAT_BOOK_ID, 'New Library Chat')
+                    .then((session) => {
+                        setSessions((prev) => [session, ...prev]);
+                        setActiveSessionId(session.id);
+                        setMessages([]);
+                        setSelectedChunk(null);
+                    })
+                    .catch((err) => console.error('Failed to create global chat session:', err));
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [chatMode]);
+
+    const refreshResearchRuns = async (selectId?: string) => {
+        try {
+            const res = await fetchWithAuth('/research/runs');
+            if (!res.ok) return;
+            const data = await res.json();
+            const list: ResearchRunSummary[] = data.runs || [];
+            setResearchRuns(list);
+            if (selectId) {
+                setActiveResearchRunId(selectId);
+            }
+        } catch {
+            // ignore
+        }
+    };
+
+    const handleNewResearch = () => {
+        setActiveResearchRunId(null);
+        setSelectedChunk(null);
+        setNewResearchSignal((n) => n + 1);
+    };
+
+    const handleDeleteResearchRun = async (runId: string, e: React.MouseEvent) => {
+        e.stopPropagation();
+        try {
+            await fetchWithAuth(`/research/runs/${encodeURIComponent(runId)}`, { method: 'DELETE' });
+            setResearchRuns((prev) => {
+                const remaining = prev.filter((r) => r.id !== runId);
+                if (activeResearchRunId === runId) {
+                    if (remaining.length > 0) {
+                        setActiveResearchRunId(remaining[0].id);
+                    } else {
+                        handleNewResearch();
+                    }
+                }
+                return remaining;
+            });
+        } catch {
+            // ignore
+        }
+    };
 
     const handleNewSession = async () => {
         try {
@@ -356,10 +465,10 @@ export function GlobalChatPage() {
                     <img
                         src="./gnoril.png"
                         alt="Gnoril Logo"
-                        className="h-6 w-auto cursor-pointer dark:invert"
+                        className="h-7 w-auto cursor-pointer dark:invert"
                         onClick={() => navigate('/dashboard')}
                     />
-                    <h1 className="text-sm font-bold tracking-tight">gnoril</h1>
+                    <h1 className="text-base font-bold tracking-tight">gnoril</h1>
                 </div>
 
                 <nav className="flex-1 py-3 px-2 flex flex-col min-h-0 overflow-hidden">
@@ -407,22 +516,62 @@ export function GlobalChatPage() {
                         </button>
                     </div>
 
-                    {/* Global Chat Sessions (only visible on /chat) */}
+                    {/* Global Chat / Research History */}
                     <div className="mt-4 pt-3 border-t border-border/50 flex-1 flex flex-col min-h-0">
                         <div className="flex items-center justify-between px-2 mb-1.5 shrink-0">
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-                                History
+                                {chatMode === 'research' ? 'Research Briefs' : 'History'}
                             </span>
                             <button
-                                onClick={handleNewSession}
+                                onClick={chatMode === 'research' ? handleNewResearch : handleNewSession}
                                 className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                                title="New Library Chat"
+                                title={chatMode === 'research' ? 'New Research Brief' : 'New Library Chat'}
                             >
                                 <FiPlus className="w-3 h-3" />
                             </button>
                         </div>
                         <div className="flex-1 overflow-y-auto space-y-0.5 scrollbar-none">
-                            {sessions.length === 0 ? (
+                            {chatMode === 'research' ? (
+                                researchRuns.length === 0 ? (
+                                    <p className="text-[11px] text-muted-foreground/60 px-2 py-1.5">
+                                        No research briefs yet.
+                                    </p>
+                                ) : (
+                                    researchRuns.map((r) => (
+                                        <div
+                                            key={r.id}
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => {
+                                                setActiveResearchRunId(r.id);
+                                                setSelectedChunk(null);
+                                            }}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                    e.preventDefault();
+                                                    setActiveResearchRunId(r.id);
+                                                    setSelectedChunk(null);
+                                                }
+                                            }}
+                                            className={`group w-full flex items-center justify-between gap-1 text-left px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                                                activeResearchRunId === r.id
+                                                    ? 'bg-muted/60 text-foreground font-medium'
+                                                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                            }`}
+                                        >
+                                            <span className="truncate flex-1">{r.title || 'Research Brief'}</span>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => handleDeleteResearchRun(r.id, e)}
+                                                className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted-foreground hover:text-destructive transition-opacity shrink-0"
+                                                title="Delete brief"
+                                            >
+                                                <FiTrash2 className="w-3 h-3" />
+                                            </button>
+                                        </div>
+                                    ))
+                                )
+                            ) : sessions.length === 0 ? (
                                 <p className="text-[11px] text-muted-foreground/60 px-2 py-1.5">
                                     No chats yet.
                                 </p>
@@ -487,9 +636,18 @@ export function GlobalChatPage() {
                         </button>
                     </div>
                 </div>
-                {chatMode === 'research' ? (
-                    <ResearchPanel />
-                ) : messages.length === 0 ? (
+                <div className={chatMode === 'research' ? 'flex-1 flex min-h-0 overflow-hidden' : 'hidden'}>
+                    <ResearchPanel
+                        activeRunId={activeResearchRunId}
+                        newRunSignal={newResearchSignal}
+                        onRunSaved={(runId) => refreshResearchRuns(runId)}
+                        onPreviewChunk={(chunk) => setSelectedChunk(chunk)}
+                        onOpenBook={(bookId, jumpToCfi) =>
+                            navigate(`/book/${bookId}`, jumpToCfi ? { state: { jumpToCfi } } : undefined)
+                        }
+                    />
+                </div>
+                {chatMode !== 'research' && (messages.length === 0 ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-6">
                         <div className="w-full max-w-6xl flex flex-col items-center text-center space-y-5">
                             <img
@@ -512,12 +670,14 @@ export function GlobalChatPage() {
                                 }}
                                 className="relative w-full"
                             >
-                                <input
+                                <MentionAutocompleteInput
                                     autoFocus
-                                    type="text"
                                     value={input}
-                                    onChange={(e) => setInput(e.target.value)}
-                                    placeholder="Ask a question across your books..."
+                                    onChange={setInput}
+                                    onSubmit={handleSend}
+                                    books={libraryBooks}
+                                    collections={collections}
+                                    placeholder="Ask a question across your books… (@ book, # collection)"
                                     className="w-full pl-4 pr-12 py-3 rounded-xl bg-muted/25 border border-border text-sm focus:outline-none focus:border-primary/50"
                                 />
                                 <button
@@ -546,10 +706,11 @@ export function GlobalChatPage() {
                                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                                 >
                                     <div
-                                        className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
+                                        style={msg.role === 'assistant' ? { fontFamily: readingFont } : undefined}
+                                        className={`max-w-[85%] leading-relaxed ${
                                             msg.role === 'user'
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'bg-muted/40 border border-border text-foreground'
+                                                ? 'rounded-xl px-4 py-2.5 text-sm bg-primary text-primary-foreground'
+                                                : 'py-1.5 text-[15px] text-foreground'
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
@@ -612,7 +773,7 @@ export function GlobalChatPage() {
                             </div>
                         </div>
 
-                        <div className="p-4 shrink-0">
+                        <div className="px-6 py-5 shrink-0">
                             <form
                                 onSubmit={(e) => {
                                     e.preventDefault();
@@ -620,13 +781,15 @@ export function GlobalChatPage() {
                                 }}
                                 className="relative max-w-6xl mx-auto"
                             >
-                                <input
+                                <MentionAutocompleteInput
                                     autoFocus
-                                    type="text"
                                     value={input}
-                                    onChange={(e) => setInput(e.target.value)}
-                                    placeholder="Ask a question across your books..."
-                                    className="w-full pl-4 pr-12 py-3 rounded-xl bg-muted/25 border border-border text-sm focus:outline-none focus:border-primary/50"
+                                    onChange={setInput}
+                                    onSubmit={handleSend}
+                                    books={libraryBooks}
+                                    collections={collections}
+                                    placeholder="Ask a question across your books… (@ book, # collection)"
+                                    className="w-full pl-5 pr-14 py-4 rounded-xl bg-muted/25 border border-border text-[15px] focus:outline-none focus:border-primary/50"
                                 />
                                 <button
                                     type="submit"
@@ -639,7 +802,7 @@ export function GlobalChatPage() {
                             </form>
                         </div>
                     </>
-                )}
+                ))}
             </main>
 
             {/* Right-hand Embedded Book Region Preview */}
@@ -647,7 +810,12 @@ export function GlobalChatPage() {
                 <CitationPreview
                     chunk={selectedChunk}
                     onClose={() => setSelectedChunk(null)}
-                    onOpenBook={(bookId) => navigate(`/book/${bookId}`)}
+                    onOpenBook={(bookId) => {
+                        const jumpTarget =
+                            selectedChunk.location ||
+                            (selectedChunk.page_number ? String(selectedChunk.page_number) : undefined);
+                        navigate(`/book/${bookId}`, jumpTarget ? { state: { jumpToCfi: jumpTarget } } : undefined);
+                    }}
                 />
             )}
         </div>
