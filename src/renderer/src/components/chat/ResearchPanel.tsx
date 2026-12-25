@@ -16,6 +16,7 @@ import {
 } from 'react-icons/fi';
 import { Eye, EyeOff } from 'lucide-react';
 import { API_BASE_URL } from '@/stores/kratosAuthStore';
+import { injectReadingFont, normalizeReadingFont, DEFAULT_READING_FONT } from '@/lib/readingFonts';
 import { fetchBooks, type LibrarySearchChunk } from '@/services/api';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { TiptapEditor } from './TiptapEditor';
@@ -134,6 +135,7 @@ export function ResearchPanel({
     // Scope & No-Spoilers controls
     const [books, setBooks] = useState<LibraryBookOption[]>([]);
     const [collections, setCollections] = useState<MentionCollectionOption[]>([]);
+    const [readingFont, setReadingFont] = useState<string>(DEFAULT_READING_FONT);
     const [selectedBookIds, setSelectedBookIds] = useState<string[]>([]);
     const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
     const [spoilerFree, setSpoilerFree] = useState(false);
@@ -165,6 +167,15 @@ export function ResearchPanel({
             .then((r) => (r.ok ? r.json() : { collections: [] }))
             .then((data) => {
                 if (Array.isArray(data?.collections)) setCollections(data.collections);
+            })
+            .catch(() => {});
+        fetch(`${API_BASE_URL}/settings`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                const savedFont = data?.reader_config?.fontFamily || data?.reader_config_json?.fontFamily;
+                const normalizedFont = normalizeReadingFont(typeof savedFont === 'string' ? savedFont : undefined);
+                setReadingFont(normalizedFont);
+                injectReadingFont(document, normalizedFont).catch(() => {});
             })
             .catch(() => {});
     }, []);
@@ -807,7 +818,10 @@ export function ResearchPanel({
                                     />
                                 </div>
                             ) : (
-                                <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
+                                <div
+                                    style={{ fontFamily: readingFont }}
+                                    className="prose prose-base dark:prose-invert max-w-none leading-relaxed"
+                                >
                                     <MarkdownRenderer
                                         content={brief}
                                         references={markdownRefs}
@@ -823,8 +837,8 @@ export function ResearchPanel({
                 </div>
 
                 {/* Query Input + Scope & No Spoilers Bar */}
-                <form onSubmit={startResearch} className="p-4 bg-background/80 backdrop-blur-sm">
-                    <div className="max-w-4xl mx-auto space-y-2">
+                <form onSubmit={startResearch} className="px-6 py-5 bg-background/80 backdrop-blur-sm">
+                    <div className="max-w-4xl mx-auto space-y-2.5">
                         <div className="flex items-center gap-2 relative">
                             {/* Book Scope Selector */}
                             <div className="relative">
@@ -904,7 +918,7 @@ export function ResearchPanel({
                         </div>
 
                         <div className="flex items-center gap-2">
-                            <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 focus-within:border-primary/50 focus-within:bg-background transition-colors">
+                            <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-4 py-3.5 focus-within:border-primary/50 focus-within:bg-background transition-colors">
                                 <MentionAutocompleteInput
                                     autoFocus
                                     value={query}
@@ -929,7 +943,7 @@ export function ResearchPanel({
                                             ? 'Give a follow-up instruction… (@ book, # collection)'
                                             : 'Ask a deep cross-book research question… (@ book, # collection)'
                                     }
-                                    className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                                    className="w-full bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
                                 />
                                 {running ? (
                                     <button
