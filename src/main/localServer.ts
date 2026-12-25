@@ -790,6 +790,13 @@ export async function startLocalServer(): Promise<number> {
           ...corsHeaders(req),
         });
 
+        const ac = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) ac.abort();
+        };
+        req.on('close', onClose);
+        res.on('close', onClose);
+
         try {
           await streamChatAgent({
             sessionId: body.session_id || '',
@@ -800,21 +807,33 @@ export async function startLocalServer(): Promise<number> {
             userMessageText: body.user_message_text,
             userRefsJson: body.user_refs_json,
             assistantMessageId: body.assistant_message_id,
+            signal: ac.signal,
             onDelta: (delta) => {
-              res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+              if (!res.writableEnded && !ac.signal.aborted) {
+                res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+              }
             },
             onReferences: (refs) => {
-              res.write(`data: ${JSON.stringify({ references: refs })}\n\n`);
+              if (!res.writableEnded && !ac.signal.aborted) {
+                res.write(`data: ${JSON.stringify({ references: refs })}\n\n`);
+              }
             },
           });
         } catch (err: any) {
-          res.write(
-            `data: ${JSON.stringify({ delta: `\n\n_Error: ${err?.message || String(err)}_` })}\n\n`
-          );
+          if (!ac.signal.aborted && err?.name !== 'AbortError' && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({ delta: `\n\n_Error: ${err?.message || String(err)}_` })}\n\n`
+            );
+          }
+        } finally {
+          req.off('close', onClose);
+          res.off('close', onClose);
         }
 
-        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-        res.end();
+        if (!res.writableEnded && !ac.signal.aborted) {
+          res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+          res.end();
+        }
         return;
       }
 
