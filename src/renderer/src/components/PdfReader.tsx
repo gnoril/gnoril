@@ -730,6 +730,7 @@ export default function PdfReader({
                                 <SelectionMenu
                                     x={selectionMenu.x}
                                     y={selectionMenu.y}
+                                    selectedText={selectionMenu.text}
                                     onHighlight={handleSaveHighlight}
                                     onAddNote={handleSaveNote}
                                     onAddToChat={handleAddToChat}
