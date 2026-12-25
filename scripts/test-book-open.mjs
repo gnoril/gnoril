@@ -49,7 +49,10 @@ function createHarness(db) {
     './ingestion': { extractBookMetadata: async () => ({}), processBookJob: async () => {} },
     './agent': { streamChatAgent: async () => {} },
     './chapterSummaries': { getCachedChapterSummaries: () => [] },
-    './research': { streamDeepResearch: async () => {} },
+    './research': {
+      streamDeepResearch: async () => {},
+      clarifyResearchQuery: async () => ({ needsClarification: false, questions: [] }),
+    },
     './search': { searchLibrary: () => ({}), getPassageByProgress: () => ({ chunks: [] }) },
     './embeddings': { embedQuery: async () => [] },
     './mcpServer': {
