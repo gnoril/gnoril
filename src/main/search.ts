@@ -94,14 +94,61 @@ function matchChapterName(bookId: string, query: string): string | null {
   return bestScore > 0 ? best : null;
 }
 
-function keywordTokens(text: string): string[] {
+const ENGLISH_QUERY_STOPWORDS = new Set([
+  'about', 'above', 'after', 'again', 'against', 'all', 'also', 'am', 'an', 'and', 'any', 'are',
+  'as', 'at', 'be', 'because', 'been', 'before', 'being', 'below', 'between', 'both', 'but', 'by',
+  'can', 'could', 'describe', 'did', 'do', 'does', 'doing', 'down', 'during', 'each', 'explain',
+  'few', 'find', 'for', 'from', 'further', 'give', 'had', 'has', 'have', 'having', 'he', 'her',
+  'here', 'hers', 'herself', 'him', 'himself', 'his', 'how', 'if', 'in', 'into', 'is', 'it', 'its',
+  'itself', 'just', 'list', 'me', 'more', 'most', 'my', 'myself', 'no', 'nor', 'not', 'now', 'of',
+  'off', 'on', 'once', 'only', 'or', 'other', 'our', 'ours', 'ourselves', 'out', 'over', 'own',
+  'same', 'she', 'should', 'show', 'so', 'some', 'such', 'summarize', 'tell', 'than', 'that',
+  'the', 'their', 'theirs', 'them', 'themselves', 'then', 'there', 'these', 'they', 'this',
+  'those', 'through', 'to', 'too', 'under', 'until', 'up', 'very', 'was', 'we', 'were', 'what',
+  'when', 'where', 'which', 'while', 'who', 'whom', 'why', 'will', 'with', 'would', 'you', 'your',
+  'yours', 'yourself', 'yourselves',
+]);
+
+export function keywordTokens(text: string): string[] {
   // Keep combining marks with their base letters, including decomposed accents.
-  const tokens = text.match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) ?? [];
-  return tokens.filter((t) => t.length >= 2);
+  const rawTokens = text.match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) ?? [];
+  const valid = rawTokens.filter((t) => t.length >= 2);
+  if (valid.length === 0) return [];
+
+  // Deduplicate case-insensitively while tracking whether token appeared capitalized mid-query (entity signal)
+  const seen = new Map<string, { token: string; isEntity: boolean; order: number }>();
+  valid.forEach((tok, idx) => {
+    const lower = tok.toLowerCase();
+    const isCapEntity = idx > 0 && /^\p{Lu}/u.test(tok);
+    const existing = seen.get(lower);
+    if (!existing) {
+      seen.set(lower, { token: tok, isEntity: isCapEntity, order: idx });
+    } else if (isCapEntity && !existing.isEntity) {
+      existing.isEntity = true;
+      existing.token = tok;
+    }
+  });
+
+  const allUnique = Array.from(seen.values());
+  const nonStop = allUnique.filter((entry) => !ENGLISH_QUERY_STOPWORDS.has(entry.token.toLowerCase()));
+  // Fall back to unfiltered tokens if the query consists solely of stopwords (e.g. "to be or not to be")
+  const pool = nonStop.length > 0 ? nonStop : allUnique;
+
+  // Prioritize capitalized mid-sentence entities so proper nouns aren't truncated on long questions
+  pool.sort((a, b) => {
+    if (a.isEntity !== b.isEntity) return a.isEntity ? -1 : 1;
+    return a.order - b.order;
+  });
+
+  return pool.map((e) => e.token);
 }
 
-function buildFtsQuery(tokens: string[]): string {
-  return tokens.slice(0, 8).map((t) => `"${t}"`).join(' OR ');
+export function buildFtsQuery(tokens: string[]): string {
+  return tokens
+    .slice(0, 12)
+    .map((t) => `"${t.replace(/"/g, '')}"`)
+    .filter((t) => t !== '""')
+    .join(' OR ');
 }
 
 interface CachedBookEmbeddingEntry {
@@ -283,7 +330,11 @@ export function searchExactText(params: {
       count++;
       idx += qLower.length;
     }
-    if (count > 0) hits.push({ row, score: 10 + count });
+    if (count > 0) {
+      // Normalized [0.78..0.99] score so exact matches integrate cleanly with cosine/RRF rankings
+      const normScore = Math.min(0.99, 0.78 + Math.min(count, 7) * 0.03);
+      hits.push({ row, score: normScore });
+    }
   }
   hits.sort((a, b) => b.score - a.score);
   return hits.slice(0, topK).map((h) => rowToRetrieved(h.row, h.score));
@@ -542,6 +593,7 @@ export function searchLibrary(params: {
   topK?: number;
   maxPerBook?: number;
   bookIds?: string[];
+  maxChunkIdByBook?: Record<string, number>;
   includeAnnotations?: boolean;
   includeNotes?: boolean;
 }): LibrarySearchResult {
@@ -552,57 +604,59 @@ export function searchLibrary(params: {
   const maxPerBook = singleBook ? topK : Math.max(1, params.maxPerBook || 3);
   const queryText = (params.queryText || '').trim();
   const queryLower = queryText.toLowerCase();
-  const tokens = keywordTokens(queryLower).slice(0, 10);
+  const tokens = keywordTokens(queryText).slice(0, 12);
+  const lowerTokens = tokens.map((t) => t.toLowerCase());
+  const maxChunkIdByBook = params.maxChunkIdByBook || {};
 
   // Load book metadata lookup
-  const bookRows = db.prepare(`SELECT id, title, author FROM books`).all() as {
+  const bookRows = db
+    .prepare(`SELECT id, title, author FROM books WHERE id != '__library__'`)
+    .all() as {
     id: string;
     title: string;
     author: string;
   }[];
   const bookMap = new Map(bookRows.map((b) => [b.id, { title: b.title || 'Untitled', author: b.author || 'Unknown' }]));
 
-  // 1. Cross-book hybrid chunk search (Vector + FTS5 BM25 via RRF)
-  let chunkSql = `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, embedding FROM chunks`;
-  const chunkArgs: any[] = [];
-  if (bookIds.length > 0) {
-    const placeholders = bookIds.map(() => '?').join(', ');
-    chunkSql += ` WHERE book_id IN (${placeholders})`;
-    chunkArgs.push(...bookIds);
-  }
+  const targetBookIds = bookIds.length > 0 ? bookIds : bookRows.map((b) => b.id);
+  const hasQueryVec = Boolean(params.queryVector && params.queryVector.length > 0);
 
-  const allChunks = db.prepare(chunkSql).all(...chunkArgs) as ChunkRow[];
-  const byKey = new Map<string, ChunkRow>();
+  // 1. Cross-book hybrid chunk search (LRU cached vectors + FTS5 BM25 via RRF)
   const vecScores: { key: string; score: number }[] = [];
-
-  for (const row of allChunks) {
-    const key = `${row.book_id}:${row.chunk_id}`;
-    byKey.set(key, row);
-    if (row.embedding && params.queryVector && params.queryVector.length > 0) {
-      const vec = bufferToFloat32(row.embedding);
-      vecScores.push({ key, score: cosineSimilarity(params.queryVector, vec) });
+  if (hasQueryVec && params.queryVector) {
+    for (const bid of targetBookIds) {
+      const maxCid = maxChunkIdByBook[bid] || 0;
+      const entries = getBookEmbeddings(bid);
+      for (const entry of entries) {
+        if (maxCid > 0 && entry.chunkId > maxCid) continue;
+        vecScores.push({
+          key: `${bid}:${entry.chunkId}`,
+          score: cosineSimilarity(params.queryVector, entry.vec),
+        });
+      }
     }
+    vecScores.sort((a, b) => b.score - a.score);
   }
-  vecScores.sort((a, b) => b.score - a.score);
 
   const bm25Order: string[] = [];
   const ftsQuery = buildFtsQuery(tokens);
   if (ftsQuery) {
     try {
-      let ftsSql = `SELECT book_id, chunk_id FROM chunks_fts WHERE chunks_fts MATCH ?`;
+      let ftsSql = `SELECT f.book_id, f.chunk_id FROM chunks_fts f JOIN chunks c ON c.book_id = f.book_id AND c.chunk_id = f.chunk_id WHERE chunks_fts MATCH ?`;
       const ftsArgs: any[] = [ftsQuery];
       if (bookIds.length > 0) {
         const placeholders = bookIds.map(() => '?').join(', ');
-        ftsSql += ` AND book_id IN (${placeholders})`;
+        ftsSql += ` AND f.book_id IN (${placeholders})`;
         ftsArgs.push(...bookIds);
       }
       ftsSql += ` ORDER BY bm25(chunks_fts) LIMIT ?`;
-      ftsArgs.push(topK * 6);
+      ftsArgs.push(topK * 8);
 
       const ftsRows = db.prepare(ftsSql).all(...ftsArgs) as { book_id: string; chunk_id: number }[];
       for (const r of ftsRows) {
-        const key = `${r.book_id}:${r.chunk_id}`;
-        if (byKey.has(key)) bm25Order.push(key);
+        const maxCid = maxChunkIdByBook[r.book_id] || 0;
+        if (maxCid > 0 && r.chunk_id > maxCid) continue;
+        bm25Order.push(`${r.book_id}:${r.chunk_id}`);
       }
     } catch {
       // Ignore malformed FTS query
@@ -622,17 +676,44 @@ export function searchLibrary(params: {
   const sortedKeys = Array.from(rrfScores.entries()).sort((a, b) => b[1] - a[1]);
 
   const perBookCount = new Map<string, number>();
-  const chunks: LibraryChunkHit[] = [];
-  for (const [key, rrf] of sortedKeys) {
-    if (chunks.length >= topK) break;
-    const row = byKey.get(key);
-    if (!row) continue;
-    const count = perBookCount.get(row.book_id) || 0;
-    if (count >= maxPerBook) continue;
-    perBookCount.set(row.book_id, count + 1);
+  const selectedKeys: { key: string; bookId: string; chunkId: number; rrf: number }[] = [];
+  const chunkIdsByBook = new Map<string, number[]>();
 
+  for (const [key, rrf] of sortedKeys) {
+    if (selectedKeys.length >= topK) break;
+    const sepIdx = key.lastIndexOf(':');
+    if (sepIdx <= 0) continue;
+    const bid = key.slice(0, sepIdx);
+    const cid = Number(key.slice(sepIdx + 1));
+    const count = perBookCount.get(bid) || 0;
+    if (count >= maxPerBook) continue;
+    perBookCount.set(bid, count + 1);
+    selectedKeys.push({ key, bookId: bid, chunkId: cid, rrf });
+    const list = chunkIdsByBook.get(bid) || [];
+    list.push(cid);
+    chunkIdsByBook.set(bid, list);
+  }
+
+  const rowByKey = new Map<string, ChunkRow>();
+  for (const [bid, cids] of chunkIdsByBook.entries()) {
+    const placeholders = cids.map(() => '?').join(',');
+    const rows = db
+      .prepare(
+        `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, NULL as embedding
+         FROM chunks WHERE book_id = ? AND chunk_id IN (${placeholders})`
+      )
+      .all(bid, ...cids) as ChunkRow[];
+    for (const r of rows) {
+      rowByKey.set(`${r.book_id}:${r.chunk_id}`, r);
+    }
+  }
+
+  const chunks: LibraryChunkHit[] = [];
+  for (const sel of selectedKeys) {
+    const row = rowByKey.get(sel.key);
+    if (!row) continue;
     const meta = bookMap.get(row.book_id) || { title: 'Untitled', author: 'Unknown' };
-    const base = rowToRetrieved(row, vecMap.get(key) ?? rrf, meta);
+    const base = rowToRetrieved(row, vecMap.get(sel.key) ?? sel.rrf, meta);
     chunks.push({
       ...base,
       id: `${row.book_id}_chunk_${row.chunk_id}`,
@@ -644,8 +725,7 @@ export function searchLibrary(params: {
 
   // 2. Highlights / annotations search (hybrid keyword + semantic embeddings)
   const annotations: LibraryAnnotationHit[] = [];
-  const hasQueryVec = Boolean(params.queryVector && params.queryVector.length > 0);
-  if (params.includeAnnotations !== false && (tokens.length > 0 || hasQueryVec)) {
+  if (params.includeAnnotations !== false && (lowerTokens.length > 0 || hasQueryVec)) {
     let annSql = `SELECT id, book_id, type, color, chapter_title, text, note, created_at, embedding FROM annotations`;
     const annArgs: any[] = [];
     if (bookIds.length > 0) {
@@ -656,9 +736,9 @@ export function searchLibrary(params: {
     const annRows = db.prepare(annSql).all(...annArgs) as any[];
     const scoredAnn = annRows
       .map((a) => {
-        const kwScore = scoreTextMatch(`${a.text || ''} ${a.note || ''} ${a.chapter_title || ''}`, queryLower, tokens);
+        const kwScore = scoreTextMatch(`${a.text || ''} ${a.note || ''} ${a.chapter_title || ''}`, queryLower, lowerTokens);
         let semScore = 0;
-        if (hasQueryVec && a.embedding) {
+        if (hasQueryVec && params.queryVector && a.embedding) {
           semScore = cosineSimilarity(params.queryVector, bufferToFloat32(a.embedding));
         }
         const total = kwScore + (semScore > 0.25 ? semScore * 10 : 0);
@@ -687,7 +767,7 @@ export function searchLibrary(params: {
 
   // 3. Standalone notes search
   const notes: LibraryNoteHit[] = [];
-  if (params.includeNotes !== false && tokens.length > 0) {
+  if (params.includeNotes !== false && lowerTokens.length > 0) {
     let noteSql = `SELECT id, book_id, title, content, updated_at FROM notes`;
     const noteArgs: any[] = [];
     if (bookIds.length > 0) {
@@ -699,7 +779,7 @@ export function searchLibrary(params: {
     const scoredNotes = noteRows
       .map((n) => ({
         row: n,
-        score: scoreTextMatch(`${n.title || ''} ${n.content || ''}`, queryLower, tokens),
+        score: scoreTextMatch(`${n.title || ''} ${n.content || ''}`, queryLower, lowerTokens),
       }))
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score)
