@@ -63,6 +63,13 @@ export function SettingsPage() {
                         <span>Highlights</span>
                     </button>
                     <button
+                        onClick={() => navigate('/bookmarks')}
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+                    >
+                        <FiBookmark className="w-4 h-4 shrink-0" />
+                        <span>Bookmarks</span>
+                    </button>
+                    <button
                         onClick={() => navigate('/processing')}
                         className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
                     >
