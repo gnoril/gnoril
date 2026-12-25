@@ -2,6 +2,15 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.0] - 2026-12-25
+
+### Added
+- **Local-First Deep Research Mode**: 3-stage `streamDeepResearch` pipeline (Planner → Parallel Local Search Agents → Brief Synthesizer) exposed via `POST /research/stream` with full `AbortSignal` cancellation (#82, #130) — @thlurte
+- **Gap-Checking Wave & Citation Verifier**: automatic Wave 2 follow-up search for uncovered angles and post-write `[n]` citation verification event (#83, #130) — @thlurte
+- **Split-Screen Research Brief & Source Explorer UI**: `ResearchPanel` with live phase status pills, research plan checklist, citation verification badge, streamed Markdown brief, stop button, Source Explorer sidebar, and `Chat | Research` toggle in `GlobalChatPage` (#84, #130) — @thlurte
+- **Lazy SQLite-Cached Chapter Summaries**: `chapter_summaries` table with spoiler-free `start_chunk_id`/`end_chunk_id` bounds, `getOrCreateChapterSummary` using the `indexing` role, and `GET /books/:id/chapter-summaries` (#86, #130) — @thlurte
+- **Per-Role LLM Routing**: `getLLMConfig('main' | 'sub_agent' | 'indexing')` with collapsible **Per-Role Model Routing (Optional)** UI in `LLMSettingsModal` (#87, #130) — @thlurte
+
 ## [0.3.8] - 2026-12-25
 
 ### Added
