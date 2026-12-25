@@ -43,6 +43,7 @@ import {
     FiFolder,
     FiPlus
 } from 'react-icons/fi';
+import { Highlighter } from 'lucide-react';
 
 interface UIBook {
     id: string;
@@ -520,7 +521,7 @@ export function Library() {
                     <SidebarButton
                         active={activeTab === 'highlights'}
                         onClick={() => navigate('/highlights')}
-                        icon={<FiBookmark className="w-4 h-4" />}
+                        icon={<Highlighter className="w-4 h-4" />}
                         collapsed={isSidebarCollapsed}
                     >
                         Highlights

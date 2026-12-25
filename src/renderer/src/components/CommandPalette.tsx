@@ -10,6 +10,7 @@ import {
     FiSettings,
     FiX,
 } from 'react-icons/fi';
+import { Highlighter } from 'lucide-react';
 import { fetchBooks } from '@/services/api';
 import { isEditableTarget } from '@/hooks/useKeybindings';
 
@@ -84,7 +85,7 @@ export function CommandPalette() {
         const navActions: PaletteAction[] = [
             { id: 'nav-library', label: 'Library', subtitle: 'Browse books & Continue Reading', section: 'Navigation', icon: <FiBook className="w-4 h-4" />, onSelect: go('/dashboard') },
             { id: 'nav-chat', label: 'Global Chat', subtitle: 'Ask across your entire library', section: 'Navigation', icon: <FiMessageCircle className="w-4 h-4" />, onSelect: go('/chat') },
-            { id: 'nav-highlights', label: 'Highlights', subtitle: 'View saved highlights & notes', section: 'Navigation', icon: <FiBookmark className="w-4 h-4" />, onSelect: go('/highlights') },
+            { id: 'nav-highlights', label: 'Highlights', subtitle: 'View saved highlights & notes', section: 'Navigation', icon: <Highlighter className="w-4 h-4" />, onSelect: go('/highlights') },
             { id: 'nav-bookmarks', label: 'Bookmarks', subtitle: 'Jump to saved bookmarked pages', section: 'Navigation', icon: <FiBookmark className="w-4 h-4" />, onSelect: go('/bookmarks') },
             { id: 'nav-processing', label: 'Processing', subtitle: 'Check book indexing status', section: 'Navigation', icon: <FiCpu className="w-4 h-4" />, onSelect: go('/processing') },
             { id: 'nav-settings', label: 'Settings', subtitle: 'Models, API keys, MCP, theme', section: 'Navigation', icon: <FiSettings className="w-4 h-4" />, onSelect: go('/settings') },

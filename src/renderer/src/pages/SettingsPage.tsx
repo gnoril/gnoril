@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiBook, FiBookmark, FiCheck, FiCpu, FiMessageCircle, FiRefreshCw, FiServer, FiSettings, FiSun } from 'react-icons/fi';
+import { Highlighter } from 'lucide-react';
 import { THEME_PALETTES, applyThemePalette, getActivePalette, ThemePalette } from '@/lib/themes';
 import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
 import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
@@ -59,7 +60,7 @@ export function SettingsPage() {
                         onClick={() => navigate('/highlights')}
                         className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
                     >
-                        <FiBookmark className="w-4 h-4 shrink-0" />
+                        <Highlighter className="w-4 h-4 shrink-0" />
                         <span>Highlights</span>
                     </button>
                     <button
