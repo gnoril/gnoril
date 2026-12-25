@@ -142,6 +142,7 @@ export function ResearchPanel({
     const [undoStack, setUndoStack] = useState<ResearchSnapshot[]>([]);
     const [lastPatch, setLastPatch] = useState<{ summary: string; diffHunks: DiffHunk[] } | null>(null);
     const [showDiff, setShowDiff] = useState(false);
+    const [editingBrief, setEditingBrief] = useState(false);
 
     const abortRef = useRef<AbortController | null>(null);
     const loadedRunRef = useRef<string | null>(null);
@@ -759,19 +760,47 @@ export function ResearchPanel({
                         </div>
                     )}
 
-                    {/* Synthesized Brief with Clickable Inline Citations */}
+                    {/* Synthesized Brief with Clickable Inline Citations & Direct Edit */}
                     {brief && (
-                        <div className="w-full rounded-xl border border-border bg-muted/15 px-6 py-5 shadow-sm">
-                            <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
-                                <MarkdownRenderer
-                                    content={brief}
-                                    references={markdownRefs}
-                                    onNavigate={(loc) => {
-                                        const num = parseInt(loc, 10);
-                                        if (Number.isFinite(num)) handleSelectReference(num);
-                                    }}
-                                />
+                        <div className="w-[85%] mx-auto rounded-xl border border-border bg-muted/15 px-6 py-5 shadow-sm space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Research Brief
+                                </span>
+                                {!running && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (!editingBrief) {
+                                                setUndoStack((prev) => [...prev, { brief, refs }]);
+                                            }
+                                            setEditingBrief((v) => !v);
+                                        }}
+                                        className="px-2.5 py-1 rounded-md border border-border bg-background/60 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+                                    >
+                                        {editingBrief ? 'Done' : 'Edit'}
+                                    </button>
+                                )}
                             </div>
+                            {editingBrief ? (
+                                <textarea
+                                    value={brief}
+                                    onChange={(e) => setBrief(e.target.value)}
+                                    rows={Math.max(12, brief.split('\n').length + 2)}
+                                    className="w-full rounded-lg border border-border bg-background/80 p-3 text-sm font-mono text-foreground leading-relaxed focus:outline-none focus:border-primary/50 resize-y"
+                                />
+                            ) : (
+                                <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
+                                    <MarkdownRenderer
+                                        content={brief}
+                                        references={markdownRefs}
+                                        onNavigate={(loc) => {
+                                            const num = parseInt(loc, 10);
+                                            if (Number.isFinite(num)) handleSelectReference(num);
+                                        }}
+                                    />
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
