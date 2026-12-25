@@ -427,18 +427,48 @@ const SUB_AGENT_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 ];
 
 /**
+ * Fast heuristic detecting follow-up instructions that purely delete, trim, reorder,
+ * rename, or reformat parts of an existing Research Brief without asking for new book evidence.
+ */
+export function isPureBriefEditFollowUp(query: string): boolean {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return false;
+
+  const hasEditIntent =
+    /\b(remove|delete|drop|omit|cut|trim|shorten|condense|reorder|rearrange|rename|reformat|simplify|tighten|merge|deduplicate|clean\s+up|strip)\b/.test(
+      q
+    ) || /\bmake\b.{1,40}\b(shorter|concise|briefer|bullet|table)\b/.test(q);
+
+  if (!hasEditIntent) return false;
+
+  // If the user also asks to search/add/expand/compare new material, allow normal planning/search
+  const needsNewRetrieval =
+    /\b(add|include|expand|elaborate|search|find|look\s+up|quote|quotes|chapter|compare\s+with|bring\s+in|also\s+cover|what\s+about|cite\s+more)\b/.test(
+      q
+    );
+
+  return !needsNewRetrieval;
+}
+
+/**
  * Stage 1: Break a complex research query into 2–4 focused, non-overlapping sub-tasks
  * informed by the user's actual library catalog and chapter structure.
+ * When `isFollowUp` is true, returns `[]` if the instruction only edits/removes existing brief text.
  */
 async function planSubQuestions(
   query: string,
   catalog: CatalogBookInfo[],
   fallbackTitles: string[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  isFollowUp = false
 ): Promise<ResearchSubTaskPlan[]> {
   const { client, model } = makeClient('main');
   const catalogBlock = formatCatalogForPrompt(catalog, fallbackTitles);
   const validBookIds = new Set(catalog.map((b) => b.id));
+
+  const followUpRule = isFollowUp
+    ? '\n- IMPORTANT: If this follow-up request ONLY asks to delete, remove, shorten, reformat, rename, or reorganize content already present in the Existing Brief (needing zero new book searches), return {"sub_tasks": []}.'
+    : '';
 
   const resp = await withRateLimitRetry(
     () =>
@@ -450,7 +480,7 @@ async function planSubQuestions(
               role: 'system',
               content: `You are a local-first book research planner. Given the user's library catalog (with book_ids and chapter ranges), break their research question into 2 to 4 concrete, non-overlapping sub-questions.
 - When a sub-question targets specific book(s) in the catalog, include their exact book_ids in "target_book_ids".
-- Make sub-questions orthogonal (e.g. different books, chapters, characters, or thematic angles).
+- Make sub-questions orthogonal (e.g. different books, chapters, characters, or thematic angles).${followUpRule}
 Respond ONLY with valid JSON:
 {"sub_tasks": [{"question": "...", "target_book_ids": ["..."]}]}`,
             },
@@ -468,6 +498,14 @@ Respond ONLY with valid JSON:
 
   const raw = (resp.choices?.[0]?.message?.content || '').trim();
   const parsed = parseToolArguments(raw).args;
+  const hasExplicitEmpty =
+    isFollowUp &&
+    ((Array.isArray(parsed?.sub_tasks) && parsed.sub_tasks.length === 0) ||
+      (Array.isArray(parsed?.sub_questions) && parsed.sub_questions.length === 0));
+  if (hasExplicitEmpty) {
+    return [];
+  }
+
   const rawList = Array.isArray(parsed?.sub_tasks)
     ? parsed.sub_tasks
     : Array.isArray(parsed?.sub_questions)
@@ -1306,22 +1344,28 @@ export async function streamDeepResearch(params: {
     ? `${params.query}\n\nUser Clarifications:\n${clarifyText}`
     : params.query;
 
-  // Stage 1: Planning
-  params.onEvent({ type: 'phase', phase: 'planning' });
-  const planningQuery = params.previousBrief
-    ? `Follow-up refinement request: ${effectiveQuery}\n\nExisting brief context (focus new searches only on what is needed to refine/expand it):\n${params.previousBrief.slice(0, 2000)}`
-    : effectiveQuery;
-  const subPlans = await planSubQuestions(
-    planningQuery,
-    catalog,
-    params.bookTitles || [],
-    params.signal
-  );
-  if (params.signal?.aborted) return;
-  params.onEvent({ type: 'plan', plan: subPlans.map((p) => p.question) });
+  const isFollowUp = Boolean(params.previousBrief && params.previousBrief.trim());
+  const skipRetrievalFastPath = isFollowUp && isPureBriefEditFollowUp(params.query);
 
-  // Stage 2: Adaptive-concurrency multi-turn sub-agents
-  params.onEvent({ type: 'phase', phase: 'searching' });
+  let subPlans: ResearchSubTaskPlan[] = [];
+  if (!skipRetrievalFastPath) {
+    // Stage 1: Planning
+    params.onEvent({ type: 'phase', phase: 'planning' });
+    const planningQuery = isFollowUp
+      ? `Follow-up refinement request: ${effectiveQuery}\n\nExisting brief context (focus new searches only on what is needed to refine/expand it):\n${params.previousBrief!.slice(0, 2000)}`
+      : effectiveQuery;
+    subPlans = await planSubQuestions(
+      planningQuery,
+      catalog,
+      params.bookTitles || [],
+      params.signal,
+      isFollowUp
+    );
+    if (params.signal?.aborted) return;
+    if (subPlans.length > 0) {
+      params.onEvent({ type: 'plan', plan: subPlans.map((p) => p.question) });
+    }
+  }
 
   const subCfg = getLLMConfig('sub_agent');
   const concurrency = detectSubAgentConcurrency(subCfg.baseUrl);
@@ -1439,27 +1483,32 @@ export async function streamDeepResearch(params: {
     }
   };
 
-  const taskResults = await runWithConcurrency(subPlans, concurrency, (plan, idx) =>
-    executeSubPlan(plan, idx + 1)
-  );
-
-  if (params.signal?.aborted) return;
-
-  // Stage 2b: Gap-checking follow-up wave (0–2 targeted sub-tasks)
-  params.onEvent({ type: 'phase', phase: 'checking_gaps' });
-  const followUpPlans = await checkResearchGaps(
-    effectiveQuery,
-    catalog,
-    taskResults,
-    params.signal
-  ).catch(() => []);
-
-  if (followUpPlans.length > 0 && !params.signal?.aborted) {
-    const nextBaseId = taskResults.length + 1;
-    const wave2 = await runWithConcurrency(followUpPlans, concurrency, (plan, idx) =>
-      executeSubPlan(plan, nextBaseId + idx)
+  let taskResults: ResearchSubTaskResult[] = [];
+  if (subPlans.length > 0) {
+    // Stage 2: Adaptive-concurrency multi-turn sub-agents
+    params.onEvent({ type: 'phase', phase: 'searching' });
+    taskResults = await runWithConcurrency(subPlans, concurrency, (plan, idx) =>
+      executeSubPlan(plan, idx + 1)
     );
-    taskResults.push(...wave2);
+
+    if (params.signal?.aborted) return;
+
+    // Stage 2b: Gap-checking follow-up wave (0–2 targeted sub-tasks)
+    params.onEvent({ type: 'phase', phase: 'checking_gaps' });
+    const followUpPlans = await checkResearchGaps(
+      effectiveQuery,
+      catalog,
+      taskResults,
+      params.signal
+    ).catch(() => []);
+
+    if (followUpPlans.length > 0 && !params.signal?.aborted) {
+      const nextBaseId = taskResults.length + 1;
+      const wave2 = await runWithConcurrency(followUpPlans, concurrency, (plan, idx) =>
+        executeSubPlan(plan, nextBaseId + idx)
+      );
+      taskResults.push(...wave2);
+    }
   }
 
   if (params.signal?.aborted) return;
@@ -1467,8 +1516,10 @@ export async function streamDeepResearch(params: {
   const references = Array.from(refByKey.values()).sort((a, b) => a.index - b.index);
   params.onEvent({ type: 'references', references });
 
-  // Stage 3: Stream final synthesized research brief
-  params.onEvent({ type: 'phase', phase: 'synthesizing' });
+  // Stage 3: Stream final synthesized research brief (or apply surgical line patches)
+  if (!(params.previousBrief && params.surgicalPatch !== false)) {
+    params.onEvent({ type: 'phase', phase: 'synthesizing' });
+  }
 
   const sourceContext =
     references.length > 0
@@ -1480,12 +1531,15 @@ export async function streamDeepResearch(params: {
           .join('\n\n')
       : '(No matching passages retrieved from the local library.)';
 
-  const findingsContext = taskResults
-    .map(
-      (t) =>
-        `Sub-question ${t.id}: ${t.question}\nVerified Sources: ${t.source_indices.map((i) => `[${i}]`).join(', ') || 'none'}\nFinding: ${t.finding}`
-    )
-    .join('\n\n');
+  const findingsContext =
+    taskResults.length > 0
+      ? taskResults
+          .map(
+            (t) =>
+              `Sub-question ${t.id}: ${t.question}\nVerified Sources: ${t.source_indices.map((i) => `[${i}]`).join(', ') || 'none'}\nFinding: ${t.finding}`
+          )
+          .join('\n\n')
+      : '(Edit-only instruction: no new library searches required.)';
 
   const spoilerInstruction = params.spoilerFree
     ? '\n- SPOILER-FREE MODE IS ON: Strictly limit discussion to the retrieved passages up to the user\'s current reading position. Never hint at or reveal later events.'

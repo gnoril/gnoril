@@ -923,12 +923,14 @@ export async function startLocalServer(): Promise<number> {
         const persistResearchRun = () => {
           if (!accumulatedBrief.trim()) return;
           try {
-            const existing = db.prepare(`SELECT id, title, query FROM research_runs WHERE id = ?`).get(runId) as
-              | { id: string; title: string; query: string }
-              | undefined;
+            const existing = db
+              .prepare(`SELECT id, title, query, tasks_json FROM research_runs WHERE id = ?`)
+              .get(runId) as { id: string; title: string; query: string; tasks_json: string } | undefined;
             const title = existing?.title || (query.length > 56 ? `${query.slice(0, 56)}…` : query);
             const rootQuery = existing?.query || query;
             const tasksArr = Array.from(trackedTasks.values()).sort((a, b) => a.id - b.id);
+            const nextTasksJson =
+              tasksArr.length > 0 ? JSON.stringify(tasksArr) : existing?.tasks_json || '[]';
             if (existing) {
               db.prepare(
                 `UPDATE research_runs
@@ -936,7 +938,7 @@ export async function startLocalServer(): Promise<number> {
                  WHERE id = ?`
               ).run(
                 accumulatedBrief,
-                JSON.stringify(tasksArr),
+                nextTasksJson,
                 JSON.stringify(latestRefs),
                 JSON.stringify(bookIds || []),
                 spoilerFree ? 1 : 0,

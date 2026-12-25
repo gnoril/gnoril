@@ -254,10 +254,10 @@ export function ResearchPanel({
         setClarifyQuestions([]);
         setClarifyAnswers({});
         setRunning(true);
-        setPhase('planning');
-        setTasks([]);
-        setExpandedTaskIds(new Set());
+        setPhase(isRefinement ? 'patching' : 'planning');
         if (!isRefinement) {
+            setTasks([]);
+            setExpandedTaskIds(new Set());
             setBrief('');
         }
         setCitationCheck(null);
