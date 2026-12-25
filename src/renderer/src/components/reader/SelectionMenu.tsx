@@ -183,7 +183,7 @@ export const SelectionMenu: React.FC<SelectionMenuProps> = (props) => {
                     </div>
                 </div>
             ) : activeView === 'dictionary' || activeView === 'wikipedia' ? (
-                <div className="w-80 max-h-72 overflow-y-auto p-2 space-y-2.5">
+                <div className="w-80 max-h-72 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-2 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
                         <button
                             type="button"
