@@ -16,9 +16,11 @@ import {
 } from 'react-icons/fi';
 import { Eye, EyeOff } from 'lucide-react';
 import { API_BASE_URL } from '@/stores/kratosAuthStore';
+import { injectReadingFont, normalizeReadingFont, DEFAULT_READING_FONT } from '@/lib/readingFonts';
 import { fetchBooks, type LibrarySearchChunk } from '@/services/api';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { TiptapEditor } from './TiptapEditor';
+import { MentionAutocompleteInput, type MentionCollectionOption } from './MentionAutocompleteInput';
 
 export interface ResearchRef {
     index: number;
@@ -132,6 +134,8 @@ export function ResearchPanel({
 
     // Scope & No-Spoilers controls
     const [books, setBooks] = useState<LibraryBookOption[]>([]);
+    const [collections, setCollections] = useState<MentionCollectionOption[]>([]);
+    const [readingFont, setReadingFont] = useState<string>(DEFAULT_READING_FONT);
     const [selectedBookIds, setSelectedBookIds] = useState<string[]>([]);
     const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
     const [spoilerFree, setSpoilerFree] = useState(false);
@@ -157,6 +161,21 @@ export function ResearchPanel({
                     .filter((b: any) => b?.id && b.id !== '__library__')
                     .map((b: any) => ({ id: b.id, title: b.title || 'Untitled', author: b.author }));
                 setBooks(list);
+            })
+            .catch(() => {});
+        fetch(`${API_BASE_URL}/collections`)
+            .then((r) => (r.ok ? r.json() : { collections: [] }))
+            .then((data) => {
+                if (Array.isArray(data?.collections)) setCollections(data.collections);
+            })
+            .catch(() => {});
+        fetch(`${API_BASE_URL}/settings`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                const savedFont = data?.reader_config?.fontFamily || data?.reader_config_json?.fontFamily;
+                const normalizedFont = normalizeReadingFont(typeof savedFont === 'string' ? savedFont : undefined);
+                setReadingFont(normalizedFont);
+                injectReadingFont(document, normalizedFont).catch(() => {});
             })
             .catch(() => {});
     }, []);
@@ -799,7 +818,10 @@ export function ResearchPanel({
                                     />
                                 </div>
                             ) : (
-                                <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
+                                <div
+                                    style={{ fontFamily: readingFont }}
+                                    className="prose prose-base dark:prose-invert max-w-none leading-relaxed"
+                                >
                                     <MarkdownRenderer
                                         content={brief}
                                         references={markdownRefs}
@@ -815,8 +837,8 @@ export function ResearchPanel({
                 </div>
 
                 {/* Query Input + Scope & No Spoilers Bar */}
-                <form onSubmit={startResearch} className="p-4 bg-background/80 backdrop-blur-sm">
-                    <div className="max-w-4xl mx-auto space-y-2">
+                <form onSubmit={startResearch} className="px-6 py-5 bg-background/80 backdrop-blur-sm">
+                    <div className="max-w-4xl mx-auto space-y-2.5">
                         <div className="flex items-center gap-2 relative">
                             {/* Book Scope Selector */}
                             <div className="relative">
@@ -896,18 +918,32 @@ export function ResearchPanel({
                         </div>
 
                         <div className="flex items-center gap-2">
-                            <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 focus-within:border-primary/50 focus-within:bg-background transition-colors">
-                                <input
+                            <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-4 py-3.5 focus-within:border-primary/50 focus-within:bg-background transition-colors">
+                                <MentionAutocompleteInput
                                     autoFocus
-                                    type="text"
                                     value={query}
-                                    onChange={(e) => setQuery(e.target.value)}
+                                    onChange={setQuery}
+                                    onSubmit={() => startResearch()}
+                                    books={books}
+                                    collections={collections}
+                                    onSelectBook={(b) =>
+                                        setSelectedBookIds((prev) =>
+                                            prev.includes(b.id) ? prev : [...prev, b.id]
+                                        )
+                                    }
+                                    onSelectCollection={(col) => {
+                                        const ids = col.book_ids || [];
+                                        if (ids.length === 0) return;
+                                        setSelectedBookIds((prev) =>
+                                            Array.from(new Set([...prev, ...ids]))
+                                        );
+                                    }}
                                     placeholder={
                                         brief
-                                            ? 'Give a follow-up instruction to surgically edit or expand this brief…'
-                                            : 'Ask a deep cross-book research question…'
+                                            ? 'Give a follow-up instruction… (@ book, # collection)'
+                                            : 'Ask a deep cross-book research question… (@ book, # collection)'
                                     }
-                                    className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                                    className="w-full bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
                                 />
                                 {running ? (
                                     <button

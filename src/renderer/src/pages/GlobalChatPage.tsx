@@ -21,8 +21,14 @@ import {
     type LibrarySearchChunk,
 } from '@/services/api';
 import { fetchWithAuth } from '@/stores/kratosAuthStore';
+import { injectReadingFont, normalizeReadingFont, DEFAULT_READING_FONT } from '@/lib/readingFonts';
 import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
 import { CitationPreview } from '@/components/chat/CitationPreview';
+import {
+    MentionAutocompleteInput,
+    type MentionBookOption,
+    type MentionCollectionOption,
+} from '@/components/chat/MentionAutocompleteInput';
 
 interface GlobalSession {
     id: string;
@@ -141,6 +147,9 @@ export function GlobalChatPage() {
     const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
     const [messages, setMessages] = useState<GlobalMessage[]>([]);
     const [bookTitles, setBookTitles] = useState<Record<string, string>>({});
+    const [libraryBooks, setLibraryBooks] = useState<MentionBookOption[]>([]);
+    const [collections, setCollections] = useState<MentionCollectionOption[]>([]);
+    const [readingFont, setReadingFont] = useState<string>(DEFAULT_READING_FONT);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [selectedChunk, setSelectedChunk] = useState<LibrarySearchChunk | null>(null);
@@ -151,19 +160,39 @@ export function GlobalChatPage() {
         let cancelled = false;
         (async () => {
             try {
-                const [booksRes, sessionsRes, runsRes] = await Promise.all([
+                const [booksRes, sessionsRes, runsRes, colsRes, settingsRes] = await Promise.all([
                     fetchBooks().catch(() => ({ books: [] })),
                     fetchChatSessions(GLOBAL_CHAT_BOOK_ID),
                     fetchWithAuth('/research/runs')
                         .then((r) => (r.ok ? r.json() : { runs: [] }))
                         .catch(() => ({ runs: [] })),
+                    fetchWithAuth('/collections')
+                        .then((r) => (r.ok ? r.json() : { collections: [] }))
+                        .catch(() => ({ collections: [] })),
+                    fetchWithAuth('/settings')
+                        .then((r) => (r.ok ? r.json() : null))
+                        .catch(() => null),
                 ]);
                 if (cancelled) return;
+                const savedFont = settingsRes?.reader_config?.fontFamily || settingsRes?.reader_config_json?.fontFamily;
+                const normalizedFont = normalizeReadingFont(typeof savedFont === 'string' ? savedFont : undefined);
+                setReadingFont(normalizedFont);
+                injectReadingFont(document, normalizedFont).catch(() => {});
                 const map: Record<string, string> = {};
+                const bookOpts: MentionBookOption[] = [];
                 for (const b of booksRes.books || []) {
-                    if (b.id && b.title) map[b.id] = b.title;
+                    if (b.id && b.title) {
+                        map[b.id] = b.title;
+                        if (b.id !== GLOBAL_CHAT_BOOK_ID) {
+                            bookOpts.push({ id: b.id, title: b.title, author: b.author });
+                        }
+                    }
                 }
                 setBookTitles(map);
+                setLibraryBooks(bookOpts);
+                if (Array.isArray(colsRes?.collections)) {
+                    setCollections(colsRes.collections);
+                }
 
                 const list: GlobalSession[] = sessionsRes.sessions || [];
                 setSessions(list);
@@ -641,12 +670,14 @@ export function GlobalChatPage() {
                                 }}
                                 className="relative w-full"
                             >
-                                <input
+                                <MentionAutocompleteInput
                                     autoFocus
-                                    type="text"
                                     value={input}
-                                    onChange={(e) => setInput(e.target.value)}
-                                    placeholder="Ask a question across your books..."
+                                    onChange={setInput}
+                                    onSubmit={handleSend}
+                                    books={libraryBooks}
+                                    collections={collections}
+                                    placeholder="Ask a question across your books… (@ book, # collection)"
                                     className="w-full pl-4 pr-12 py-3 rounded-xl bg-muted/25 border border-border text-sm focus:outline-none focus:border-primary/50"
                                 />
                                 <button
@@ -675,10 +706,11 @@ export function GlobalChatPage() {
                                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                                 >
                                     <div
-                                        className={`max-w-[85%] text-sm leading-relaxed ${
+                                        style={msg.role === 'assistant' ? { fontFamily: readingFont } : undefined}
+                                        className={`max-w-[85%] leading-relaxed ${
                                             msg.role === 'user'
-                                                ? 'rounded-xl px-4 py-2.5 bg-primary text-primary-foreground'
-                                                : 'py-1 text-foreground'
+                                                ? 'rounded-xl px-4 py-2.5 text-sm bg-primary text-primary-foreground'
+                                                : 'py-1.5 text-[15px] text-foreground'
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
@@ -741,7 +773,7 @@ export function GlobalChatPage() {
                             </div>
                         </div>
 
-                        <div className="p-4 shrink-0">
+                        <div className="px-6 py-5 shrink-0">
                             <form
                                 onSubmit={(e) => {
                                     e.preventDefault();
@@ -749,13 +781,15 @@ export function GlobalChatPage() {
                                 }}
                                 className="relative max-w-6xl mx-auto"
                             >
-                                <input
+                                <MentionAutocompleteInput
                                     autoFocus
-                                    type="text"
                                     value={input}
-                                    onChange={(e) => setInput(e.target.value)}
-                                    placeholder="Ask a question across your books..."
-                                    className="w-full pl-4 pr-12 py-3 rounded-xl bg-muted/25 border border-border text-sm focus:outline-none focus:border-primary/50"
+                                    onChange={setInput}
+                                    onSubmit={handleSend}
+                                    books={libraryBooks}
+                                    collections={collections}
+                                    placeholder="Ask a question across your books… (@ book, # collection)"
+                                    className="w-full pl-5 pr-14 py-4 rounded-xl bg-muted/25 border border-border text-[15px] focus:outline-none focus:border-primary/50"
                                 />
                                 <button
                                     type="submit"
