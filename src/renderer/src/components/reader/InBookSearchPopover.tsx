@@ -111,7 +111,7 @@ export function InBookSearchPopover({
                 </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-border/50">
+            <div className="flex-1 overflow-y-auto divide-y divide-border/50 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {query.trim().length < 2 ? (
                     <div className="px-4 py-6 text-center text-xs text-muted-foreground">
                         Type at least 2 characters to search this book.

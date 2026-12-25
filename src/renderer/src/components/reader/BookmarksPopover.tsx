@@ -72,7 +72,7 @@ export function BookmarksPopover({
                 </button>
             </form>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-border/50">
+            <div className="flex-1 overflow-y-auto divide-y divide-border/50 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {bookmarks.length === 0 ? (
                     <div className="px-4 py-6 text-center text-xs text-muted-foreground">
                         No bookmarks yet. Click Add to save this page.

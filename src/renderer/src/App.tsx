@@ -29,6 +29,7 @@ function App() {
             <Route path="/dashboard" element={<Library />} />
             <Route path="/" element={<Library />} />
             <Route path="/highlights" element={<Library />} />
+            <Route path="/bookmarks" element={<Library />} />
             <Route path="/processing" element={<Library />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/chat" element={<GlobalChatPage />} />
