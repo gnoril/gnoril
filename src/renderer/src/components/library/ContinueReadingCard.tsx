@@ -56,7 +56,7 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
     return (
         <div
             onClick={() => onOpen(book.id)}
-            className="w-full text-left mb-6 rounded-2xl border border-border bg-muted/10 hover:bg-muted/15 hover:border-foreground/20 transition-all p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-7 cursor-pointer group"
+            className="w-full text-left mb-6 rounded-2xl border border-border bg-muted/10 hover:bg-muted/15 hover:border-foreground/20 transition-all p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-stretch gap-5 sm:gap-6 cursor-pointer group"
         >
             {/* Cover */}
             <div className="w-28 h-40 sm:w-32 sm:h-48 shrink-0 rounded-xl overflow-hidden bg-muted border border-border flex items-center justify-center shadow-sm">
@@ -72,16 +72,16 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
             </div>
 
             {/* Content */}
-            <div className="flex-1 min-w-0 w-full space-y-3">
+            <div className="flex-1 min-w-0 w-full flex flex-col justify-between gap-4 py-0.5">
                 <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-0.5">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <div className="min-w-0 space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
                             Continue Reading
                         </div>
-                        <h3 className="text-lg font-semibold text-foreground truncate">
+                        <h3 className="text-lg font-semibold text-foreground leading-tight truncate">
                             {book.title}
                         </h3>
-                        <p className="text-sm text-muted-foreground truncate">
+                        <p className="text-xs text-muted-foreground truncate">
                             {book.author || 'Unknown Author'}
                             {chapter ? ` · ${chapter}` : ''}
                         </p>
@@ -101,7 +101,7 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
                 </div>
 
                 {snippet ? (
-                    <p className="text-[15px] text-foreground/80 italic line-clamp-6 leading-relaxed border-l-2 border-primary/40 pl-4">
+                    <p className="text-[14px] text-foreground/80 italic line-clamp-5 leading-relaxed border-l-2 border-primary/40 pl-3.5">
                         “{snippet}”
                     </p>
                 ) : (
@@ -111,8 +111,8 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
                 )}
 
                 {/* Progress bar + remaining time */}
-                <div className="flex items-center gap-3 pt-1">
-                    <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+                <div className="flex items-center gap-3">
+                    <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
                         <div
                             className="h-full rounded-full bg-primary transition-all duration-300"
                             style={{ width: `${progress}%` }}
