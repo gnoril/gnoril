@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     FiBook,
+    FiCheck,
     FiCheckCircle,
     FiChevronDown,
     FiChevronRight,
     FiCompass,
+    FiEdit2,
     FiExternalLink,
     FiGitCommit,
     FiLoader,
@@ -16,6 +18,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { API_BASE_URL } from '@/stores/kratosAuthStore';
 import { fetchBooks, type LibrarySearchChunk } from '@/services/api';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { TiptapEditor } from './TiptapEditor';
 
 export interface ResearchRef {
     index: number;
@@ -142,6 +145,7 @@ export function ResearchPanel({
     const [undoStack, setUndoStack] = useState<ResearchSnapshot[]>([]);
     const [lastPatch, setLastPatch] = useState<{ summary: string; diffHunks: DiffHunk[] } | null>(null);
     const [showDiff, setShowDiff] = useState(false);
+    const [editingBrief, setEditingBrief] = useState(false);
 
     const abortRef = useRef<AbortController | null>(null);
     const loadedRunRef = useRef<string | null>(null);
@@ -759,17 +763,53 @@ export function ResearchPanel({
                         </div>
                     )}
 
-                    {/* Synthesized Brief with Clickable Inline Citations */}
+                    {/* Synthesized Brief with Clickable Inline Citations & Direct Edit */}
                     {brief && (
-                        <div className="prose prose-sm dark:prose-invert max-w-none">
-                            <MarkdownRenderer
-                                content={brief}
-                                references={markdownRefs}
-                                onNavigate={(loc) => {
-                                    const num = parseInt(loc, 10);
-                                    if (Number.isFinite(num)) handleSelectReference(num);
-                                }}
-                            />
+                        <div className="w-[85%] mx-auto rounded-xl bg-muted/15 px-6 py-5 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Research Brief
+                                </span>
+                                {!running && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (!editingBrief) {
+                                                setUndoStack((prev) => [...prev, { brief, refs }]);
+                                            }
+                                            setEditingBrief((v) => !v);
+                                        }}
+                                        title={editingBrief ? 'Done editing' : 'Edit brief'}
+                                        aria-label={editingBrief ? 'Done editing' : 'Edit brief'}
+                                        className="p-1.5 rounded-md border border-border bg-background/60 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+                                    >
+                                        {editingBrief ? <FiCheck className="w-3.5 h-3.5" /> : <FiEdit2 className="w-3.5 h-3.5" />}
+                                    </button>
+                                )}
+                            </div>
+                            {editingBrief ? (
+                                <div className="pt-1 overflow-hidden">
+                                    <TiptapEditor
+                                        content={brief}
+                                        onUpdate={(nextMd) => setBrief(nextMd)}
+                                        toc={[]}
+                                        annotations={[]}
+                                        notes={[]}
+                                        availableBooks={books}
+                                    />
+                                </div>
+                            ) : (
+                                <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
+                                    <MarkdownRenderer
+                                        content={brief}
+                                        references={markdownRefs}
+                                        onNavigate={(loc) => {
+                                            const num = parseInt(loc, 10);
+                                            if (Number.isFinite(num)) handleSelectReference(num);
+                                        }}
+                                    />
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
@@ -856,16 +896,6 @@ export function ResearchPanel({
                         </div>
 
                         <div className="flex items-center gap-2">
-                            {(brief || pendingQuery) && !running && (
-                                <button
-                                    type="button"
-                                    onClick={resetResearch}
-                                    className="shrink-0 px-3 py-2 rounded-xl border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                                    title="Start a fresh research brief"
-                                >
-                                    New
-                                </button>
-                            )}
                             <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 focus-within:border-primary/50 focus-within:bg-background transition-colors">
                                 <input
                                     autoFocus

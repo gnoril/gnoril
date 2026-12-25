@@ -216,6 +216,32 @@ export function GlobalChatPage() {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
+    // Keyboard shortcuts: Cmd/Ctrl+N for new session in active mode, Cmd/Ctrl+Shift+N for new research brief
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+            if (e.key.toLowerCase() !== 'n') return;
+            e.preventDefault();
+            if (e.shiftKey || chatMode === 'research') {
+                setChatMode('research');
+                setActiveResearchRunId(null);
+                setSelectedChunk(null);
+                setNewResearchSignal((n) => n + 1);
+            } else {
+                createChatSession(GLOBAL_CHAT_BOOK_ID, 'New Library Chat')
+                    .then((session) => {
+                        setSessions((prev) => [session, ...prev]);
+                        setActiveSessionId(session.id);
+                        setMessages([]);
+                        setSelectedChunk(null);
+                    })
+                    .catch((err) => console.error('Failed to create global chat session:', err));
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [chatMode]);
+
     const refreshResearchRuns = async (selectId?: string) => {
         try {
             const res = await fetchWithAuth('/research/runs');
@@ -649,10 +675,10 @@ export function GlobalChatPage() {
                                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                                 >
                                     <div
-                                        className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed ${
+                                        className={`max-w-[85%] text-sm leading-relaxed ${
                                             msg.role === 'user'
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'bg-muted/40 border border-border text-foreground'
+                                                ? 'rounded-xl px-4 py-2.5 bg-primary text-primary-foreground'
+                                                : 'py-1 text-foreground'
                                         }`}
                                     >
                                         {msg.role === 'assistant' ? (
