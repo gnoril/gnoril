@@ -55,7 +55,8 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
 
     return (
         <div
-            className="w-full text-left mb-6 rounded-2xl border border-border bg-muted/10 hover:border-foreground/20 transition-all p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-7"
+            onClick={() => onOpen(book.id)}
+            className="w-full text-left mb-6 rounded-2xl border border-border bg-muted/10 hover:bg-muted/15 hover:border-foreground/20 transition-all p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-7 cursor-pointer group"
         >
             {/* Cover */}
             <div className="w-28 h-40 sm:w-32 sm:h-48 shrink-0 rounded-xl overflow-hidden bg-muted border border-border flex items-center justify-center shadow-sm">
@@ -87,10 +88,13 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
                     </div>
                     <button
                         type="button"
-                        onClick={() => onOpen(book.id)}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onOpen(book.id);
+                        }}
                         title="Resume reading"
                         aria-label="Resume reading"
-                        className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer group"
+                        className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
                     >
                         <FiArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                     </button>
