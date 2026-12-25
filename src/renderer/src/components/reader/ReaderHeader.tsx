@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { Button } from "@/components/ui/button";
-import { FiX, FiSettings, FiMessageSquare, FiBook } from 'react-icons/fi';
+import { FiX, FiSettings, FiMessageSquare, FiBook, FiSearch } from 'react-icons/fi';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface ReaderHeaderProps {
@@ -15,11 +15,13 @@ interface ReaderHeaderProps {
     onToggleSettings?: () => void;
     onToggleChat: () => void;
     onToggleTOC?: () => void;
+    onToggleSearch?: () => void;
     onTitleClick?: () => void;
 
     // State
     isChatOpen: boolean;
     isTocOpen?: boolean;
+    isSearchOpen?: boolean;
 
     // Slots
     leftControls?: React.ReactNode;
@@ -36,9 +38,11 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
     onToggleSettings,
     onToggleChat,
     onToggleTOC,
+    onToggleSearch,
     onTitleClick,
     isChatOpen,
     isTocOpen,
+    isSearchOpen,
     leftControls,
     className
 }) => {
@@ -91,11 +95,29 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
             {/* Right Controls (revealed on header / top-right hover, focus, or when a panel is open) */}
             <div
                 className={`absolute right-4 top-4 flex gap-2 transition-opacity duration-200 ${
-                    isChatOpen || isTocOpen
+                    isChatOpen || isTocOpen || isSearchOpen
                         ? 'opacity-100'
                         : 'opacity-0 group-hover/header:opacity-100 hover:opacity-100 focus-within:opacity-100'
                 }`}
             >
+                {onToggleSearch && (
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={onToggleSearch}
+                                    className={`border border-border hover:bg-accent ${isSearchOpen ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+                                >
+                                    <FiSearch size={18} />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent><p>Find in Book (Ctrl/Cmd+F)</p></TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                )}
+
                 <TooltipProvider>
                     <Tooltip>
                         <TooltipTrigger asChild>

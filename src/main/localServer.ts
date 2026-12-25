@@ -428,6 +428,56 @@ export async function startLocalServer(): Promise<number> {
           return;
         }
 
+        if (sub === 'search' && req.method === 'GET') {
+          const q = (url.searchParams.get('q') || '').trim();
+          const limit = Math.min(80, Math.max(1, Number(url.searchParams.get('limit') || 40)));
+          if (!q) return sendJson(req, res, 200, { query: q, results: [] });
+
+          const rows = db
+            .prepare(
+              `SELECT chunk_id, chapter_name, text, coordinates_json
+               FROM chunks
+               WHERE book_id = ? AND LOWER(text) LIKE ?
+               ORDER BY chunk_id ASC
+               LIMIT ?`
+            )
+            .all(bookId, `%${q.toLowerCase()}%`, limit) as {
+              chunk_id: number;
+              chapter_name: string;
+              text: string;
+              coordinates_json: string;
+            }[];
+
+          const qLower = q.toLowerCase();
+          const results = rows.map((row) => {
+            let coords: Record<string, any> = {};
+            try {
+              coords = JSON.parse(row.coordinates_json || '{}');
+            } catch {
+              coords = {};
+            }
+            const clean = String(row.text || '').replace(/\s+/g, ' ').trim();
+            const matchIdx = clean.toLowerCase().indexOf(qLower);
+            const start = Math.max(0, matchIdx - 60);
+            const end = Math.min(clean.length, Math.max(matchIdx, 0) + q.length + 100);
+            const snippet = `${start > 0 ? '…' : ''}${clean.slice(start, end).trim()}${end < clean.length ? '…' : ''}`;
+            const page = Array.isArray(coords.page_range) ? Number(coords.page_range[0]) : null;
+            const xhtmlPath = Array.isArray(coords.xhtml_paths) ? String(coords.xhtml_paths[0] || '') : '';
+            const cfi = coords.epub_cfi_start ? String(coords.epub_cfi_start) : '';
+            return {
+              chunk_id: row.chunk_id,
+              chapter_name: row.chapter_name || '',
+              snippet,
+              match_text: clean.slice(Math.max(0, matchIdx), Math.max(0, matchIdx) + q.length),
+              page: page && Number.isFinite(page) ? page : null,
+              xhtml_path: xhtmlPath || null,
+              cfi: cfi || null,
+            };
+          });
+
+          return sendJson(req, res, 200, { query: q, results });
+        }
+
         if (sub === 'stats' && req.method === 'GET') {
           const prog = db
             .prepare(`SELECT current_cfi, progress_percent FROM reading_progress WHERE book_id = ?`)

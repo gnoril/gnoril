@@ -18,6 +18,8 @@ import type { Annotation } from '@/stores';
 import { SelectionMenu } from './reader/SelectionMenu';
 import { NotePopup } from './reader/NotePopup';
 import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
+import { InBookSearchPopover } from './reader/InBookSearchPopover';
+import type { InBookSearchHit } from '@/services/api';
 
 // Configure PDF Worker
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -65,6 +67,7 @@ export default function PdfReader({
     const [selectedSegments, setSelectedSegments] = useState<{ text: string; cfiRange: string }[]>([]);
     const [pendingLink, setPendingLink] = useState<string | null>(null);
     const [containerWidth, setContainerWidth] = useState<number>(800);
+    const [showSearch, setShowSearch] = useState(false);
 
     const containerRef = useRef<HTMLDivElement>(null);
     const isChatOpen = sidebarState?.type === 'chat' || sidebarState?.type === 'highlights';
@@ -419,8 +422,31 @@ export default function PdfReader({
             onProgressChange?.(progress);
         }
     }, [progress, onProgressChange, hasRestored, currentPage, bookId, scale, updateReadingProgress]);
+    const handleSearchSelect = (hit: InBookSearchHit) => {
+        if (hit.page && hit.page > 0) {
+            setCurrentPage(hit.page);
+        }
+    };
+
+    useEffect(() => {
+        const onFindKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+                e.preventDefault();
+                setShowSearch((prev) => !prev);
+            }
+        };
+        window.addEventListener('keydown', onFindKey);
+        return () => window.removeEventListener('keydown', onFindKey);
+    }, []);
+
     return (
         <>
+            <InBookSearchPopover
+                bookId={bookId}
+                isOpen={showSearch}
+                onClose={() => setShowSearch(false)}
+                onSelectResult={handleSearchSelect}
+            />
             <style>{`
                 /* PDF Page Container */
                 .react-pdf__Document {
@@ -480,8 +506,10 @@ export default function PdfReader({
                         onClose={onClose}
                         onToggleChat={() => isChatOpen ? onCloseSidebar?.() : onOpenChat?.()}
                         onToggleTOC={() => sidebarState?.type === 'toc' ? onCloseSidebar?.() : onOpenToc?.()}
+                        onToggleSearch={() => setShowSearch((prev) => !prev)}
                         isChatOpen={!!isChatOpen}
                         isTocOpen={sidebarState?.type === 'toc'}
+                        isSearchOpen={showSearch}
                         leftControls={
                             <>
                                 <Button variant="ghost" size="icon" onClick={zoomOut} className="bg-background border border-border hover:bg-accent shadow-sm">

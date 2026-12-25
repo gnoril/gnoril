@@ -478,6 +478,24 @@ export interface BookReadingStats {
     last_snippet?: string | null;
 }
 
+export interface InBookSearchHit {
+    chunk_id: number;
+    chapter_name: string;
+    snippet: string;
+    match_text: string;
+    page: number | null;
+    xhtml_path: string | null;
+    cfi: string | null;
+}
+
+export async function searchInBook(bookId: string, query: string, limit = 40): Promise<{ query: string; results: InBookSearchHit[] }> {
+    const response = await fetchWithAuth(
+        `/books/${encodeURIComponent(bookId)}/search?q=${encodeURIComponent(query)}&limit=${limit}`
+    );
+    if (!response.ok) throw new Error('Failed to search book');
+    return response.json();
+}
+
 export async function fetchBookStats(bookId: string): Promise<BookReadingStats> {
     const response = await fetchWithAuth(`/books/${encodeURIComponent(bookId)}/stats`);
     if (!response.ok) throw new Error('Failed to fetch book stats');

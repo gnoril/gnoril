@@ -10,12 +10,13 @@ import type { Annotation, ActiveAnnotationState } from '@/types/annotation';
 import { SelectionMenu } from './reader/SelectionMenu';
 import { NotePopup } from './reader/NotePopup';
 import { TOCSidebar } from './reader/TOCSidebar';
+import { InBookSearchPopover } from './reader/InBookSearchPopover';
 import type { TOCItem } from '@/types';
 import { ChatSidebar } from './chat/ChatSidebar';
 import { BookInfo, type BookMetadata } from './BookInfo';
 import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
 import { useBookStore } from '@/stores';
-import { fetchSettings, updateSettings } from '@/services/api';
+import { fetchSettings, updateSettings, type InBookSearchHit } from '@/services/api';
 import {
     DEFAULT_READING_FONT,
     injectReadingFont,
@@ -73,6 +74,7 @@ export default function EpubReader({
     const [_book, setBook] = useState<Book | null>(null);
     const [rendition, setRendition] = useState<Rendition | null>(null);
     const [showSettings, setShowSettings] = useState(false);
+    const [showSearch, setShowSearch] = useState(false);
     const [sidebarWidth, setSidebarWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth * 0.45 : 400);
 
     // Sidebar & Navigation States
@@ -1569,8 +1571,32 @@ export default function EpubReader({
         return () => clearTimeout(timer);
     }, [isChatOpen, rendition, sidebarWidth]);
 
+    const handleSearchSelect = (hit: InBookSearchHit) => {
+        const target = hit.xhtml_path || hit.cfi || '';
+        if (target) {
+            handleNavigate(target, hit.snippet);
+        }
+    };
+
+    useEffect(() => {
+        const onFindKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+                e.preventDefault();
+                setShowSearch((prev) => !prev);
+            }
+        };
+        window.addEventListener('keydown', onFindKey);
+        return () => window.removeEventListener('keydown', onFindKey);
+    }, []);
+
     return (
         <>
+            <InBookSearchPopover
+                bookId={effectiveBookId}
+                isOpen={showSearch}
+                onClose={() => setShowSearch(false)}
+                onSelectResult={handleSearchSelect}
+            />
             <ReaderLayout
                 isSidebarOpen={isChatOpen}
                 sidebarWidth={sidebarWidth}
@@ -1586,8 +1612,10 @@ export default function EpubReader({
                         onToggleSettings={() => setShowSettings(!showSettings)}
                         onToggleChat={() => setIsChatOpen(!isChatOpen)}
                         onToggleTOC={() => setIsSidebarOpen(!isSidebarOpen)}
+                        onToggleSearch={() => setShowSearch((prev) => !prev)}
                         isChatOpen={isChatOpen}
                         isTocOpen={isSidebarOpen}
+                        isSearchOpen={showSearch}
                     />
                 }
                 content={
