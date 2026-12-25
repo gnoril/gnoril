@@ -6,6 +6,7 @@ import { getDb, getUploadsDir, float32ToBuffer } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
 import { getCachedChapterSummaries } from './chapterSummaries';
+import { streamDeepResearch } from './research';
 import { getPassageByProgress, searchLibrary } from './search';
 import { embedQuery } from './embeddings';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
@@ -796,6 +797,67 @@ export async function startLocalServer(): Promise<number> {
       }
 
       // Streaming Chat SSE
+      if (req.method === 'POST' && pathname === '/research/stream') {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const query = String(body.query || '').trim();
+        if (!query) {
+          return sendJson(req, res, 400, { error: 'query is required' });
+        }
+
+        const bookIds: string[] | undefined = Array.isArray(body.book_ids) && body.book_ids.length > 0
+          ? body.book_ids.map(String)
+          : undefined;
+        const bookRows = bookIds
+          ? (db
+              .prepare(`SELECT title FROM books WHERE id IN (${bookIds.map(() => '?').join(',')})`)
+              .all(...bookIds) as { title: string }[])
+          : (db.prepare(`SELECT title FROM books LIMIT 20`).all() as { title: string }[]);
+        const bookTitles = bookRows.map((b) => b.title).filter(Boolean);
+
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+          ...corsHeaders(req),
+        });
+
+        const ac = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) ac.abort();
+        };
+        req.on('close', onClose);
+        res.on('close', onClose);
+
+        try {
+          await streamDeepResearch({
+            query,
+            bookIds,
+            bookTitles,
+            signal: ac.signal,
+            onEvent: (event) => {
+              if (!res.writableEnded && !ac.signal.aborted) {
+                res.write(`data: ${JSON.stringify(event)}\n\n`);
+              }
+            },
+          });
+        } catch (err: any) {
+          if (!ac.signal.aborted && err?.name !== 'AbortError' && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({ type: 'delta', delta: `\n\n_Research error: ${err?.message || String(err)}_` })}\n\n`
+            );
+            res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+          }
+        } finally {
+          req.off('close', onClose);
+          res.off('close', onClose);
+        }
+
+        if (!res.writableEnded && !ac.signal.aborted) {
+          res.end();
+        }
+        return;
+      }
+
       if (req.method === 'POST' && (pathname === '/chat/stream' || pathname === '/chat')) {
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
         res.writeHead(200, {
