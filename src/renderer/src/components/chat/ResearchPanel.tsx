@@ -19,6 +19,7 @@ import { API_BASE_URL } from '@/stores/kratosAuthStore';
 import { fetchBooks, type LibrarySearchChunk } from '@/services/api';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { TiptapEditor } from './TiptapEditor';
+import { MentionAutocompleteInput, type MentionCollectionOption } from './MentionAutocompleteInput';
 
 export interface ResearchRef {
     index: number;
@@ -132,6 +133,7 @@ export function ResearchPanel({
 
     // Scope & No-Spoilers controls
     const [books, setBooks] = useState<LibraryBookOption[]>([]);
+    const [collections, setCollections] = useState<MentionCollectionOption[]>([]);
     const [selectedBookIds, setSelectedBookIds] = useState<string[]>([]);
     const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
     const [spoilerFree, setSpoilerFree] = useState(false);
@@ -157,6 +159,12 @@ export function ResearchPanel({
                     .filter((b: any) => b?.id && b.id !== '__library__')
                     .map((b: any) => ({ id: b.id, title: b.title || 'Untitled', author: b.author }));
                 setBooks(list);
+            })
+            .catch(() => {});
+        fetch(`${API_BASE_URL}/collections`)
+            .then((r) => (r.ok ? r.json() : { collections: [] }))
+            .then((data) => {
+                if (Array.isArray(data?.collections)) setCollections(data.collections);
             })
             .catch(() => {});
     }, []);
@@ -897,17 +905,31 @@ export function ResearchPanel({
 
                         <div className="flex items-center gap-2">
                             <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 focus-within:border-primary/50 focus-within:bg-background transition-colors">
-                                <input
+                                <MentionAutocompleteInput
                                     autoFocus
-                                    type="text"
                                     value={query}
-                                    onChange={(e) => setQuery(e.target.value)}
+                                    onChange={setQuery}
+                                    onSubmit={() => startResearch()}
+                                    books={books}
+                                    collections={collections}
+                                    onSelectBook={(b) =>
+                                        setSelectedBookIds((prev) =>
+                                            prev.includes(b.id) ? prev : [...prev, b.id]
+                                        )
+                                    }
+                                    onSelectCollection={(col) => {
+                                        const ids = col.book_ids || [];
+                                        if (ids.length === 0) return;
+                                        setSelectedBookIds((prev) =>
+                                            Array.from(new Set([...prev, ...ids]))
+                                        );
+                                    }}
                                     placeholder={
                                         brief
-                                            ? 'Give a follow-up instruction to surgically edit or expand this brief…'
-                                            : 'Ask a deep cross-book research question…'
+                                            ? 'Give a follow-up instruction… (@ book, # collection)'
+                                            : 'Ask a deep cross-book research question… (@ book, # collection)'
                                     }
-                                    className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                                    className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                                 />
                                 {running ? (
                                     <button
