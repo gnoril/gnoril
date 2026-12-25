@@ -483,6 +483,7 @@ export function GlobalChatPage() {
                                 className="relative w-full"
                             >
                                 <input
+                                    autoFocus
                                     type="text"
                                     value={input}
                                     onChange={(e) => setInput(e.target.value)}
@@ -590,6 +591,7 @@ export function GlobalChatPage() {
                                 className="relative max-w-6xl mx-auto"
                             >
                                 <input
+                                    autoFocus
                                     type="text"
                                     value={input}
                                     onChange={(e) => setInput(e.target.value)}
