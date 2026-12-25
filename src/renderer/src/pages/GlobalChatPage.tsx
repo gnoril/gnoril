@@ -8,9 +8,10 @@ import {
     FiPlus,
     FiSend,
     FiSettings,
+    FiTrash2,
 } from 'react-icons/fi';
 import { Highlighter } from 'lucide-react';
-import { ResearchPanel } from '@/components/chat/ResearchPanel';
+import { ResearchPanel, type ResearchRunSummary } from '@/components/chat/ResearchPanel';
 import {
     GLOBAL_CHAT_BOOK_ID,
     fetchBooks,
@@ -133,6 +134,9 @@ function parseCitations(
 export function GlobalChatPage() {
     const navigate = useNavigate();
     const [sessions, setSessions] = useState<GlobalSession[]>([]);
+    const [researchRuns, setResearchRuns] = useState<ResearchRunSummary[]>([]);
+    const [activeResearchRunId, setActiveResearchRunId] = useState<string | null>(null);
+    const [newResearchSignal, setNewResearchSignal] = useState(0);
     const [chatMode, setChatMode] = useState<'chat' | 'research'>('chat');
     const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
     const [messages, setMessages] = useState<GlobalMessage[]>([]);
@@ -147,9 +151,12 @@ export function GlobalChatPage() {
         let cancelled = false;
         (async () => {
             try {
-                const [booksRes, sessionsRes] = await Promise.all([
+                const [booksRes, sessionsRes, runsRes] = await Promise.all([
                     fetchBooks().catch(() => ({ books: [] })),
                     fetchChatSessions(GLOBAL_CHAT_BOOK_ID),
+                    fetchWithAuth('/research/runs')
+                        .then((r) => (r.ok ? r.json() : { runs: [] }))
+                        .catch(() => ({ runs: [] })),
                 ]);
                 if (cancelled) return;
                 const map: Record<string, string> = {};
@@ -162,6 +169,12 @@ export function GlobalChatPage() {
                 setSessions(list);
                 if (list.length > 0) {
                     setActiveSessionId(list[0].id);
+                }
+
+                const rList: ResearchRunSummary[] = runsRes.runs || [];
+                setResearchRuns(rList);
+                if (rList.length > 0) {
+                    setActiveResearchRunId(rList[0].id);
                 }
             } catch (err) {
                 console.error('Failed to load global chat sessions:', err);
@@ -202,6 +215,47 @@ export function GlobalChatPage() {
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
+
+    const refreshResearchRuns = async (selectId?: string) => {
+        try {
+            const res = await fetchWithAuth('/research/runs');
+            if (!res.ok) return;
+            const data = await res.json();
+            const list: ResearchRunSummary[] = data.runs || [];
+            setResearchRuns(list);
+            if (selectId) {
+                setActiveResearchRunId(selectId);
+            }
+        } catch {
+            // ignore
+        }
+    };
+
+    const handleNewResearch = () => {
+        setActiveResearchRunId(null);
+        setSelectedChunk(null);
+        setNewResearchSignal((n) => n + 1);
+    };
+
+    const handleDeleteResearchRun = async (runId: string, e: React.MouseEvent) => {
+        e.stopPropagation();
+        try {
+            await fetchWithAuth(`/research/runs/${encodeURIComponent(runId)}`, { method: 'DELETE' });
+            setResearchRuns((prev) => {
+                const remaining = prev.filter((r) => r.id !== runId);
+                if (activeResearchRunId === runId) {
+                    if (remaining.length > 0) {
+                        setActiveResearchRunId(remaining[0].id);
+                    } else {
+                        handleNewResearch();
+                    }
+                }
+                return remaining;
+            });
+        } catch {
+            // ignore
+        }
+    };
 
     const handleNewSession = async () => {
         try {
@@ -407,22 +461,62 @@ export function GlobalChatPage() {
                         </button>
                     </div>
 
-                    {/* Global Chat Sessions (only visible on /chat) */}
+                    {/* Global Chat / Research History */}
                     <div className="mt-4 pt-3 border-t border-border/50 flex-1 flex flex-col min-h-0">
                         <div className="flex items-center justify-between px-2 mb-1.5 shrink-0">
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-                                History
+                                {chatMode === 'research' ? 'Research Briefs' : 'History'}
                             </span>
                             <button
-                                onClick={handleNewSession}
+                                onClick={chatMode === 'research' ? handleNewResearch : handleNewSession}
                                 className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
-                                title="New Library Chat"
+                                title={chatMode === 'research' ? 'New Research Brief' : 'New Library Chat'}
                             >
                                 <FiPlus className="w-3 h-3" />
                             </button>
                         </div>
                         <div className="flex-1 overflow-y-auto space-y-0.5 scrollbar-none">
-                            {sessions.length === 0 ? (
+                            {chatMode === 'research' ? (
+                                researchRuns.length === 0 ? (
+                                    <p className="text-[11px] text-muted-foreground/60 px-2 py-1.5">
+                                        No research briefs yet.
+                                    </p>
+                                ) : (
+                                    researchRuns.map((r) => (
+                                        <div
+                                            key={r.id}
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => {
+                                                setActiveResearchRunId(r.id);
+                                                setSelectedChunk(null);
+                                            }}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                    e.preventDefault();
+                                                    setActiveResearchRunId(r.id);
+                                                    setSelectedChunk(null);
+                                                }
+                                            }}
+                                            className={`group w-full flex items-center justify-between gap-1 text-left px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                                                activeResearchRunId === r.id
+                                                    ? 'bg-muted/60 text-foreground font-medium'
+                                                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
+                                            }`}
+                                        >
+                                            <span className="truncate flex-1">{r.title || 'Research Brief'}</span>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => handleDeleteResearchRun(r.id, e)}
+                                                className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted-foreground hover:text-destructive transition-opacity shrink-0"
+                                                title="Delete brief"
+                                            >
+                                                <FiTrash2 className="w-3 h-3" />
+                                            </button>
+                                        </div>
+                                    ))
+                                )
+                            ) : sessions.length === 0 ? (
                                 <p className="text-[11px] text-muted-foreground/60 px-2 py-1.5">
                                     No chats yet.
                                 </p>
@@ -488,7 +582,15 @@ export function GlobalChatPage() {
                     </div>
                 </div>
                 <div className={chatMode === 'research' ? 'flex-1 flex min-h-0 overflow-hidden' : 'hidden'}>
-                    <ResearchPanel />
+                    <ResearchPanel
+                        activeRunId={activeResearchRunId}
+                        newRunSignal={newResearchSignal}
+                        onRunSaved={(runId) => refreshResearchRuns(runId)}
+                        onPreviewChunk={(chunk) => setSelectedChunk(chunk)}
+                        onOpenBook={(bookId, jumpToCfi) =>
+                            navigate(`/book/${bookId}`, jumpToCfi ? { state: { jumpToCfi } } : undefined)
+                        }
+                    />
                 </div>
                 {chatMode !== 'research' && (messages.length === 0 ? (
                     <div className="flex-1 flex flex-col items-center justify-center p-6">
@@ -648,7 +750,12 @@ export function GlobalChatPage() {
                 <CitationPreview
                     chunk={selectedChunk}
                     onClose={() => setSelectedChunk(null)}
-                    onOpenBook={(bookId) => navigate(`/book/${bookId}`)}
+                    onOpenBook={(bookId) => {
+                        const jumpTarget =
+                            selectedChunk.location ||
+                            (selectedChunk.page_number ? String(selectedChunk.page_number) : undefined);
+                        navigate(`/book/${bookId}`, jumpTarget ? { state: { jumpToCfi: jumpTarget } } : undefined);
+                    }}
                 />
             )}
         </div>

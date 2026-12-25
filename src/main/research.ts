@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { z } from 'zod';
 import {
   buildToolCallSignature,
   getLLMConfig,
@@ -52,6 +53,45 @@ export interface ResearchSubTaskResult {
   steps?: string[];
 }
 
+export interface ClarifyQuestion {
+  id: string;
+  question: string;
+  options: string[];
+}
+
+export interface ClarifyResponse {
+  needsClarification: boolean;
+  questions: ClarifyQuestion[];
+}
+
+const ClarifyResponseSchema = z.object({
+  needsClarification: z.boolean(),
+  questions: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        question: z.string().min(1),
+        options: z.array(z.string().min(1)).max(5).default([]),
+      })
+    )
+    .max(2)
+    .default([]),
+});
+
+export interface BriefPatchOp {
+  op: 'replace' | 'insert_after' | 'delete';
+  start_line?: number;
+  end_line?: number;
+  after_line?: number;
+  content?: string;
+}
+
+export interface BriefDiffHunk {
+  header: string;
+  removed: string[];
+  added: string[];
+}
+
 export interface ResearchStreamEvent {
   type:
     | 'phase'
@@ -61,9 +101,10 @@ export interface ResearchStreamEvent {
     | 'sub_task_done'
     | 'references'
     | 'delta'
+    | 'patch'
     | 'citation_check'
     | 'done';
-  phase?: 'planning' | 'searching' | 'checking_gaps' | 'synthesizing';
+  phase?: 'planning' | 'searching' | 'checking_gaps' | 'synthesizing' | 'patching';
   plan?: string[];
   task_id?: number;
   question?: string;
@@ -72,8 +113,13 @@ export interface ResearchStreamEvent {
   source_indices?: number[];
   references?: ResearchReference[];
   delta?: string;
+  patch_summary?: string;
+  patches?: BriefPatchOp[];
+  diff_hunks?: BriefDiffHunk[];
+  patched_brief?: string;
   valid_citations?: number;
   invalid_citations?: number[];
+  run_id?: string;
 }
 
 interface CatalogBookInfo {
@@ -1014,6 +1060,192 @@ async function checkResearchGaps(
 }
 
 /**
+ * Optional Pre-Plan Clarify stage (#85): checks whether a top-level research query
+ * is genuinely ambiguous given the user's library catalog, returning 0–2 crisp
+ * multiple-choice clarifying questions validated with Zod.
+ */
+export async function clarifyResearchQuery(params: {
+  query: string;
+  bookIds?: string[];
+  signal?: AbortSignal;
+}): Promise<ClarifyResponse> {
+  const trimmed = (params.query || '').trim();
+  if (!trimmed) {
+    return { needsClarification: false, questions: [] };
+  }
+
+  const catalog = loadResearchCatalog(params.bookIds, false);
+  // If library has 0–1 books and query already has >= 8 words, skip friction when clearly scoped
+  const wordCount = trimmed.split(/\s+/).length;
+  const mentionsKnownBook = catalog.some((b) => {
+    const t = b.title.toLowerCase();
+    return t.length >= 4 && trimmed.toLowerCase().includes(t);
+  });
+  if ((catalog.length <= 1 || mentionsKnownBook) && wordCount >= 10) {
+    return { needsClarification: false, questions: [] };
+  }
+
+  const { client, model } = makeClient('main');
+  const catalogBlock = formatCatalogForPrompt(catalog, []);
+
+  const resp = await withRateLimitRetry(
+    () =>
+      client.chat.completions.create(
+        {
+          model,
+          messages: [
+            {
+              role: 'system',
+              content: `You decide whether a book-library research request needs brief clarification BEFORE running multi-agent search.
+- Set "needsClarification": false if the request is already reasonably clear, names specific entities/chapters/books, or has an obvious scope. Prefer false unless clarifying will materially improve the research direction.
+- Set "needsClarification": true ONLY when the query is genuinely broad, underspecified, or ambiguous across multiple books/angles (e.g. "analyze leadership", "compare the main characters", "summarize key ideas").
+- Ask at most 1 or 2 concise questions, each with 2 to 4 short clickable options tailored to the user's actual library catalog.
+Respond ONLY with valid JSON:
+{"needsClarification": boolean, "questions": [{"id": "q1", "question": "...", "options": ["...", "..."]}]}`,
+            },
+            {
+              role: 'user',
+              content: `Library Catalog:\n${catalogBlock}\n\nUser Query: ${trimmed}`,
+            },
+          ],
+          temperature: 0.1,
+        },
+        { signal: params.signal }
+      ),
+    params.signal
+  );
+
+  const raw = (resp.choices?.[0]?.message?.content || '').trim();
+  const parsedObj = parseToolArguments(raw).args;
+  const validated = ClarifyResponseSchema.safeParse(parsedObj);
+  if (!validated.success) {
+    return { needsClarification: false, questions: [] };
+  }
+  if (!validated.data.needsClarification || !validated.data.questions || validated.data.questions.length === 0) {
+    return { needsClarification: false, questions: [] };
+  }
+  return {
+    needsClarification: true,
+    questions: validated.data.questions.map((q, idx) => ({
+      id: q.id || `q${idx + 1}`,
+      question: q.question || '',
+      options: q.options || [],
+    })),
+  };
+}
+
+/**
+ * Applies 1-based line-level surgical patches (`replace`, `insert_after`, `delete`)
+ * bottom-up so line numbers remain stable across multiple hunks (#134).
+ */
+export function applyBriefPatches(
+  previousBrief: string,
+  ops: BriefPatchOp[]
+): { patchedBrief: string; diffHunks: BriefDiffHunk[]; appliedCount: number } {
+  const lines = previousBrief.split('\n');
+  const total = lines.length;
+  if (!Array.isArray(ops) || ops.length === 0) {
+    return { patchedBrief: previousBrief, diffHunks: [], appliedCount: 0 };
+  }
+
+  interface NormalizedOp {
+    op: 'replace' | 'insert_after' | 'delete';
+    anchor: number;
+    startLine: number;
+    endLine: number;
+    afterLine: number;
+    newLines: string[];
+  }
+
+  const validOps: NormalizedOp[] = [];
+  for (const raw of ops) {
+    if (!raw || typeof raw !== 'object') continue;
+    if (raw.op === 'replace') {
+      const s = Number(raw.start_line);
+      const e = Number(raw.end_line ?? s);
+      if (!Number.isInteger(s) || !Number.isInteger(e) || s < 1 || e < s || e > total) continue;
+      if (typeof raw.content !== 'string') continue;
+      validOps.push({
+        op: 'replace',
+        anchor: s,
+        startLine: s,
+        endLine: e,
+        afterLine: 0,
+        newLines: raw.content.split('\n'),
+      });
+    } else if (raw.op === 'delete') {
+      const s = Number(raw.start_line);
+      const e = Number(raw.end_line ?? s);
+      if (!Number.isInteger(s) || !Number.isInteger(e) || s < 1 || e < s || e > total) continue;
+      validOps.push({
+        op: 'delete',
+        anchor: s,
+        startLine: s,
+        endLine: e,
+        afterLine: 0,
+        newLines: [],
+      });
+    } else if (raw.op === 'insert_after') {
+      const after = Number(raw.after_line ?? raw.end_line ?? raw.start_line ?? total);
+      if (!Number.isInteger(after) || after < 0 || after > total) continue;
+      if (typeof raw.content !== 'string' || !raw.content.trim()) continue;
+      validOps.push({
+        op: 'insert_after',
+        anchor: after + 0.5,
+        startLine: 0,
+        endLine: 0,
+        afterLine: after,
+        newLines: raw.content.split('\n'),
+      });
+    }
+  }
+
+  if (validOps.length === 0) {
+    return { patchedBrief: previousBrief, diffHunks: [], appliedCount: 0 };
+  }
+
+  // Sort bottom-up so earlier splices do not shift line indices of upper hunks;
+  // skip overlapping line ranges.
+  validOps.sort((a, b) => b.anchor - a.anchor);
+  const working = [...lines];
+  const hunksReversed: BriefDiffHunk[] = [];
+  let lowestTouchedStart = Infinity;
+
+  for (const op of validOps) {
+    if (op.op === 'replace' || op.op === 'delete') {
+      if (op.endLine >= lowestTouchedStart) continue; // overlap guard
+      const count = op.endLine - op.startLine + 1;
+      const removed = working.slice(op.startLine - 1, op.endLine);
+      working.splice(op.startLine - 1, count, ...op.newLines);
+      lowestTouchedStart = op.startLine;
+      hunksReversed.push({
+        header:
+          op.startLine === op.endLine
+            ? `Line ${op.startLine}`
+            : `Lines ${op.startLine}–${op.endLine}`,
+        removed,
+        added: op.newLines,
+      });
+    } else if (op.op === 'insert_after') {
+      if (op.afterLine >= lowestTouchedStart) continue;
+      working.splice(op.afterLine, 0, ...op.newLines);
+      lowestTouchedStart = Math.max(1, op.afterLine);
+      hunksReversed.push({
+        header: op.afterLine === 0 ? 'Inserted at top' : `Inserted after line ${op.afterLine}`,
+        removed: [],
+        added: op.newLines,
+      });
+    }
+  }
+
+  return {
+    patchedBrief: working.join('\n'),
+    diffHunks: hunksReversed.reverse(),
+    appliedCount: hunksReversed.length,
+  };
+}
+
+/**
  * Post-write citation verifier: checks every numeric [n] reference in the brief
  * against the retrieved source set (1..maxIndex).
  */
@@ -1051,19 +1283,34 @@ export async function streamDeepResearch(params: {
   bookIds?: string[];
   bookTitles?: string[];
   spoilerFree?: boolean;
+  clarifications?: Record<string, string> | string;
   previousBrief?: string;
+  previousReferences?: ResearchReference[];
+  surgicalPatch?: boolean;
   signal?: AbortSignal;
   onEvent: (event: ResearchStreamEvent) => void;
 }): Promise<void> {
   if (params.signal?.aborted) return;
 
   const catalog = loadResearchCatalog(params.bookIds, params.spoilerFree);
+  const clarifyText =
+    typeof params.clarifications === 'string'
+      ? params.clarifications.trim()
+      : params.clarifications && typeof params.clarifications === 'object'
+        ? Object.entries(params.clarifications)
+            .filter(([, v]) => String(v || '').trim())
+            .map(([k, v]) => `- ${k}: ${String(v).trim()}`)
+            .join('\n')
+        : '';
+  const effectiveQuery = clarifyText
+    ? `${params.query}\n\nUser Clarifications:\n${clarifyText}`
+    : params.query;
 
   // Stage 1: Planning
   params.onEvent({ type: 'phase', phase: 'planning' });
   const planningQuery = params.previousBrief
-    ? `Follow-up refinement request: ${params.query}\n\nExisting brief context (focus new searches only on what is needed to refine/expand it):\n${params.previousBrief.slice(0, 2000)}`
-    : params.query;
+    ? `Follow-up refinement request: ${effectiveQuery}\n\nExisting brief context (focus new searches only on what is needed to refine/expand it):\n${params.previousBrief.slice(0, 2000)}`
+    : effectiveQuery;
   const subPlans = await planSubQuestions(
     planningQuery,
     catalog,
@@ -1080,6 +1327,20 @@ export async function streamDeepResearch(params: {
   const concurrency = detectSubAgentConcurrency(subCfg.baseUrl);
 
   const refByKey = new Map<string, ResearchReference>();
+  // Preserve existing reference numbering [1..K] when refining an existing brief so untouched citations remain valid!
+  if (Array.isArray(params.previousReferences) && params.previousReferences.length > 0) {
+    const sortedPrev = [...params.previousReferences].sort((a, b) => a.index - b.index);
+    for (const prev of sortedPrev) {
+      if (!prev?.book_id || prev.chunk_id === undefined) continue;
+      const key = `${prev.book_id}::${prev.chunk_id}`;
+      if (!refByKey.has(key) && refByKey.size < MAX_RESEARCH_REFERENCES) {
+        refByKey.set(key, {
+          ...prev,
+          index: refByKey.size + 1,
+        });
+      }
+    }
+  }
   const registerChunk = (c: LibraryChunkHit): number | null => {
     const key = `${c.book_id}::${c.chunk_id}`;
     const existing = refByKey.get(key);
@@ -1187,7 +1448,7 @@ export async function streamDeepResearch(params: {
   // Stage 2b: Gap-checking follow-up wave (0–2 targeted sub-tasks)
   params.onEvent({ type: 'phase', phase: 'checking_gaps' });
   const followUpPlans = await checkResearchGaps(
-    params.query,
+    effectiveQuery,
     catalog,
     taskResults,
     params.signal
@@ -1231,43 +1492,141 @@ export async function streamDeepResearch(params: {
     : '';
 
   const { client, model } = makeClient('main');
-  const previousBriefBlock = params.previousBrief
-    ? `\n\nExisting Research Brief to refine/expand (keep accurate points and citations, and integrate the new findings seamlessly):\n${params.previousBrief.slice(0, 6000)}`
-    : '';
-  const stream = await withRateLimitRetry(
-    () =>
-      client.chat.completions.create(
-        {
-          model,
-          messages: [
+  let fullBrief = '';
+
+  // Surgical line-by-line patch mode when refining an existing brief (#134)
+  if (params.previousBrief && params.surgicalPatch !== false) {
+    params.onEvent({ type: 'phase', phase: 'patching' });
+    const numberedLines = params.previousBrief
+      .split('\n')
+      .map((line, i) => `L${i + 1}: ${line}`)
+      .join('\n');
+
+    let patchedSucceeded = false;
+    try {
+      const patchResp = await withRateLimitRetry(
+        () =>
+          client.chat.completions.create(
             {
-              role: 'system',
-              content: `You are Gnoril Research Mode. Synthesize a crisp, rigorously grounded research brief strictly from the provided local library sources and sub-agent findings. If an existing research brief is provided, revise and expand it to incorporate the user's follow-up instruction rather than discarding valid findings. Use inline numeric citations like [1], [2] matching ONLY the provided source numbers (1..${references.length}). Structure your brief clearly with:
+              model,
+              messages: [
+                {
+                  role: 'system',
+                  content: `You are Gnoril Research Mode performing a surgical line-by-line edit on an existing Research Brief.
+Inspect the numbered lines (L1..LN) of the existing brief and emit ONLY the minimal patch operations needed to satisfy the user's follow-up instruction while keeping all accurate untouched sections and citations intact.
+Supported operations in "patches":
+1. {"op": "replace", "start_line": <1-based int>, "end_line": <1-based int>, "content": "<replacement markdown lines>"}
+2. {"op": "insert_after", "after_line": <0..N int>, "content": "<inserted markdown lines>"}
+3. {"op": "delete", "start_line": <1-based int>, "end_line": <1-based int>}
+
+RULES:
+- Do NOT include "L1:" prefixes inside "content".
+- Cite sources inline with [1], [2] matching ONLY the provided global Sources (1..${references.length}).
+- Never invent facts or citations not supported by the sources.${spoilerInstruction}
+Respond ONLY with valid JSON:
+{"summary": "<1 short sentence describing what changed>", "patches": [...]}`
+                },
+                {
+                  role: 'user',
+                  content: `Follow-up Instruction: ${effectiveQuery}\n\nExisting Numbered Brief:\n${numberedLines}\n\nNew Sub-agent Findings:\n${findingsContext}\n\nSources (1..${references.length}):\n${sourceContext}`,
+                },
+              ],
+              temperature: 0.2,
+            },
+            { signal: params.signal }
+          ),
+        params.signal
+      );
+
+      const rawPatch = (patchResp.choices?.[0]?.message?.content || '').trim();
+      const parsedPatch = parseToolArguments(rawPatch).args;
+      const rawOps: BriefPatchOp[] = Array.isArray(parsedPatch?.patches) ? parsedPatch.patches : [];
+      const applied = applyBriefPatches(params.previousBrief, rawOps);
+      if (applied.appliedCount > 0 && applied.patchedBrief.trim()) {
+        fullBrief = applied.patchedBrief;
+        patchedSucceeded = true;
+        params.onEvent({
+          type: 'patch',
+          patch_summary: String(parsedPatch?.summary || `Updated ${applied.appliedCount} section(s)`),
+          patches: rawOps,
+          diff_hunks: applied.diffHunks,
+          patched_brief: fullBrief,
+        });
+      }
+    } catch (err: any) {
+      if (params.signal?.aborted || err?.name === 'AbortError') throw err;
+      // Fall through to full streaming rewrite if structured patching fails
+    }
+
+    if (!patchedSucceeded && !params.signal?.aborted) {
+      params.onEvent({ type: 'phase', phase: 'synthesizing' });
+      const previousBriefBlock = `\n\nExisting Research Brief to refine/expand (keep accurate points and citations, and integrate the new findings seamlessly):\n${params.previousBrief.slice(0, 6000)}`;
+      const stream = await withRateLimitRetry(
+        () =>
+          client.chat.completions.create(
+            {
+              model,
+              messages: [
+                {
+                  role: 'system',
+                  content: `You are Gnoril Research Mode. Revise and expand the existing research brief to satisfy the user's follow-up instruction using ONLY the provided local library sources. Use inline numeric citations [1]..[${references.length}].${spoilerInstruction}`,
+                },
+                {
+                  role: 'user',
+                  content: `Follow-up Instruction: ${effectiveQuery}${previousBriefBlock}\n\nSub-agent Findings:\n${findingsContext}\n\nSources:\n${sourceContext}`,
+                },
+              ],
+              stream: true,
+            },
+            { signal: params.signal }
+          ),
+        params.signal
+      );
+
+      for await (const chunk of stream) {
+        if (params.signal?.aborted) break;
+        const delta = chunk.choices?.[0]?.delta?.content;
+        if (delta) {
+          fullBrief += delta;
+          params.onEvent({ type: 'delta', delta });
+        }
+      }
+    }
+  } else {
+    const stream = await withRateLimitRetry(
+      () =>
+        client.chat.completions.create(
+          {
+            model,
+            messages: [
+              {
+                role: 'system',
+                content: `You are Gnoril Research Mode. Synthesize a crisp, rigorously grounded research brief strictly from the provided local library sources and sub-agent findings. Use inline numeric citations like [1], [2] matching ONLY the provided source numbers (1..${references.length}). Structure your brief clearly with:
 - **Executive Summary**
 - **Key Findings** (organized clearly by theme or sub-question)
 - **Cross-Book Connections & Tensions**
 - **Open Questions**
 Never invent facts or citations not supported by the provided sources.${spoilerInstruction}`,
-            },
-            {
-              role: 'user',
-              content: `Research Question: ${params.query}${previousBriefBlock}\n\nSub-agent Findings (citations already remapped to global source numbers):\n${findingsContext}\n\nSources:\n${sourceContext}`,
-            },
-          ],
-          stream: true,
-        },
-        { signal: params.signal }
-      ),
-    params.signal
-  );
+              },
+              {
+                role: 'user',
+                content: `Research Question: ${effectiveQuery}\n\nSub-agent Findings (citations already remapped to global source numbers):\n${findingsContext}\n\nSources:\n${sourceContext}`,
+              },
+            ],
+            stream: true,
+          },
+          { signal: params.signal }
+        ),
+      params.signal
+    );
 
-  let fullBrief = '';
-  for await (const chunk of stream) {
-    if (params.signal?.aborted) break;
-    const delta = chunk.choices?.[0]?.delta?.content;
-    if (delta) {
-      fullBrief += delta;
-      params.onEvent({ type: 'delta', delta });
+    for await (const chunk of stream) {
+      if (params.signal?.aborted) break;
+      const delta = chunk.choices?.[0]?.delta?.content;
+      if (delta) {
+        fullBrief += delta;
+        params.onEvent({ type: 'delta', delta });
+      }
     }
   }
 

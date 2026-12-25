@@ -259,3 +259,87 @@ test('streamDeepResearch executes multi-turn sub-agent tools, curates cited chun
   assert.equal(checkEvt.valid_citations, 2);
   assert.deepEqual(Array.from(checkEvt.invalid_citations), []);
 });
+
+test('applyBriefPatches applies multi-hunk replace/insert_after/delete bottom-up without line drift (#134)', () => {
+  const db = new Database(':memory:');
+  const { applyBriefPatches } = loadResearchModule({ db, fakeOpenAI: class {} });
+  db.close();
+
+  const initial = [
+    '# Executive Summary',
+    'Original summary line [1].',
+    '',
+    '## Key Findings',
+    '- Point A [1]',
+    '- Old Point B [2]',
+    '- Draft note to remove',
+  ].join('\n');
+
+  const res = applyBriefPatches(initial, [
+    { op: 'insert_after', after_line: 2, content: 'Expanded nuance on microcode [3].' },
+    { op: 'replace', start_line: 6, end_line: 6, content: '- Updated Point B with quote [2] [3]' },
+    { op: 'delete', start_line: 7, end_line: 7 },
+  ]);
+
+  assert.equal(res.appliedCount, 3);
+  assert.equal(
+    res.patchedBrief,
+    [
+      '# Executive Summary',
+      'Original summary line [1].',
+      'Expanded nuance on microcode [3].',
+      '',
+      '## Key Findings',
+      '- Point A [1]',
+      '- Updated Point B with quote [2] [3]',
+    ].join('\n')
+  );
+  assert.equal(res.diffHunks.length, 3);
+});
+
+test('clarifyResearchQuery validates structured questions with Zod (#85)', async (t) => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE books (id, title, author, file_type, toc_json, last_opened_at);
+    CREATE TABLE reading_progress (book_id, current_cfi, progress_percent);
+    CREATE TABLE chunks (id, book_id, chunk_id, chapter_name, text, coordinates_json, embedding);
+    INSERT INTO books VALUES
+      ('b1', 'The Soul of a New Machine', 'Tracy Kidder', 'epub', '[]', '2026-01-01'),
+      ('b2', 'The Fountainhead', 'Ayn Rand', 'epub', '[]', '2026-01-02');
+  `);
+
+  class ClarifyFakeOpenAI {
+    constructor() {
+      this.chat = {
+        completions: {
+          create: async () => ({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    needsClarification: true,
+                    questions: [
+                      {
+                        id: 'q1',
+                        question: 'Which angle of creative ambition do you want to compare?',
+                        options: ['Engineering leadership', 'Individualism vs management'],
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+        },
+      };
+    }
+  }
+
+  const { clarifyResearchQuery } = loadResearchModule({ db, fakeOpenAI: ClarifyFakeOpenAI });
+  const res = await clarifyResearchQuery({ query: 'Compare ambition' });
+  assert.equal(res.needsClarification, true);
+  assert.equal(res.questions.length, 1);
+  assert.equal(res.questions[0].id, 'q1');
+  assert.deepEqual(Array.from(res.questions[0].options), ['Engineering leadership', 'Individualism vs management']);
+});
