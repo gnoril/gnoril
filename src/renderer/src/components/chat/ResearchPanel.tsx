@@ -788,7 +788,7 @@ export function ResearchPanel({
                                 )}
                             </div>
                             {editingBrief ? (
-                                <div className="rounded-lg border border-border bg-background/80 overflow-hidden">
+                                <div className="rounded-lg border border-border bg-background/80 p-4 overflow-hidden">
                                     <TiptapEditor
                                         content={brief}
                                         onUpdate={(nextMd) => setBrief(nextMd)}
