@@ -439,12 +439,15 @@ export async function startLocalServer(): Promise<number> {
           let lastSnippet: string | null = null;
           if (currentCfi || progressPercent > 0) {
             try {
-              const passage = getPassageByProgress(bookId, currentCfi, progressPercent, 1);
-              const firstChunk = passage?.chunks?.[0];
-              if (firstChunk) {
-                lastChapter = firstChunk.chapter_name || null;
-                const clean = String(firstChunk.text || '').replace(/\s+/g, ' ').trim();
-                lastSnippet = clean.length > 220 ? `${clean.slice(0, 220).trimEnd()}…` : clean || null;
+              const passage = getPassageByProgress(bookId, currentCfi, progressPercent, 2);
+              const chunks = passage?.chunks || [];
+              if (chunks.length > 0) {
+                lastChapter = chunks[0].chapter_name || null;
+                const combined = chunks
+                  .map((c: any) => String(c.text || '').replace(/\s+/g, ' ').trim())
+                  .filter(Boolean)
+                  .join(' ');
+                lastSnippet = combined.length > 600 ? `${combined.slice(0, 600).trimEnd()}…` : combined || null;
               }
             } catch {
               // non-fatal if book has no indexed chunks yet

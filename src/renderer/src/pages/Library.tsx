@@ -566,21 +566,6 @@ export function Library() {
                     <div className="min-w-[200px] flex-none flex justify-end items-center gap-2">
                         {activeTab === 'library' && (
                             <div className="flex items-center gap-3">
-                                <div className="flex items-center gap-1 bg-muted/20 p-1 rounded-lg border border-border">
-                                    <FilterButton active={filter === 'all'} onClick={() => setFilter('all')}>All</FilterButton>
-                                    <FilterButton active={filter === 'epub'} onClick={() => setFilter('epub')}>EPUB</FilterButton>
-                                    <FilterButton active={filter === 'pdf'} onClick={() => setFilter('pdf')}>PDF</FilterButton>
-                                </div>
-                                <div className="w-px h-6 bg-border mx-1" />
-                                <button
-                                    onClick={() => setShowUrlModal(true)}
-                                    className="px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-muted/40 transition-colors flex items-center gap-1.5 text-foreground"
-                                    title="Import PDF or EPUB from URL"
-                                >
-                                    <FiLink className="w-3.5 h-3.5" />
-                                    Import URL
-                                </button>
-                                <div className="w-px h-6 bg-border mx-1" />
                                 <div className="flex gap-1">
                                     <button
                                         onClick={() => setViewMode('grid')}
@@ -604,6 +589,8 @@ export function Library() {
                 <div className="flex-1 overflow-y-auto p-6 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
                     {activeTab === 'library' && (
                         <>
+                            <ReadingHeatmap />
+
                             {books.length > 0 && (
                                 <ContinueReadingCard
                                     book={
@@ -614,8 +601,6 @@ export function Library() {
                                     onOpen={handleOpenBook}
                                 />
                             )}
-
-                            <ReadingHeatmap />
 
                             {/* Collections Filter Bar */}
                             {books.length > 0 && (

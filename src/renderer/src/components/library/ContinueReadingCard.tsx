@@ -54,13 +54,11 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
     const chapter = stats?.last_chapter;
 
     return (
-        <button
-            type="button"
-            onClick={() => onOpen(book.id)}
-            className="w-full text-left mb-4 rounded-xl border border-border bg-muted/10 hover:bg-muted/20 hover:border-foreground/20 transition-all p-4 flex items-center gap-4 group"
+        <div
+            className="w-full text-left mb-6 rounded-2xl border border-border bg-muted/10 hover:border-foreground/20 transition-all p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-7"
         >
             {/* Cover */}
-            <div className="w-16 h-24 shrink-0 rounded-lg overflow-hidden bg-muted border border-border flex items-center justify-center shadow-sm">
+            <div className="w-28 h-40 sm:w-32 sm:h-48 shrink-0 rounded-xl overflow-hidden bg-muted border border-border flex items-center justify-center shadow-sm">
                 {book.coverImage ? (
                     <img
                         src={book.coverImage}
@@ -68,59 +66,68 @@ export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) 
                         className="w-full h-full object-cover"
                     />
                 ) : (
-                    <FiBookOpen className="w-6 h-6 text-muted-foreground/60" />
+                    <FiBookOpen className="w-8 h-8 text-muted-foreground/60" />
                 )}
             </div>
 
             {/* Content */}
-            <div className="flex-1 min-w-0 space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="flex-1 min-w-0 w-full space-y-3">
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-0.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                             Continue Reading
                         </div>
-                        <h3 className="text-sm font-semibold text-foreground truncate">
+                        <h3 className="text-lg font-semibold text-foreground truncate">
                             {book.title}
                         </h3>
-                        <p className="text-xs text-muted-foreground truncate">
-                            {book.author}
+                        <p className="text-sm text-muted-foreground truncate">
+                            {book.author || 'Unknown Author'}
                             {chapter ? ` · ${chapter}` : ''}
                         </p>
                     </div>
-                    <span className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
-                        Resume
-                        <FiArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                    </span>
+                    <button
+                        type="button"
+                        onClick={() => onOpen(book.id)}
+                        title="Resume reading"
+                        aria-label="Resume reading"
+                        className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer group"
+                    >
+                        <FiArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                    </button>
                 </div>
 
-                {snippet && (
-                    <p className="text-xs text-foreground/75 italic line-clamp-2 leading-relaxed border-l-2 border-primary/30 pl-2.5">
+                {snippet ? (
+                    <p className="text-[15px] text-foreground/80 italic line-clamp-6 leading-relaxed border-l-2 border-primary/40 pl-4">
                         “{snippet}”
+                    </p>
+                ) : (
+                    <p className="text-xs text-muted-foreground/70 italic">
+                        Open this book to save your reading position and preview your last read passage here.
                     </p>
                 )}
 
                 {/* Progress bar + remaining time */}
-                <div className="flex items-center gap-3 pt-0.5">
-                    <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                <div className="flex items-center gap-3 pt-1">
+                    <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
                         <div
                             className="h-full rounded-full bg-primary transition-all duration-300"
                             style={{ width: `${progress}%` }}
                         />
                     </div>
-                    <span className="text-[11px] font-mono text-foreground/80 shrink-0">
+                    <span className="text-xs font-mono font-medium text-foreground/85 shrink-0">
                         {roundedProgress}%
                     </span>
                     {timeLeftLabel && (
                         <span
-                            className="inline-flex items-center gap-1 text-[11px] text-muted-foreground shrink-0"
+                            className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0"
                             title={stats?.is_personalized ? 'Based on your reading pace' : 'Estimated at 250 WPM'}
                         >
-                            <FiClock className="w-3 h-3" />
+                            <FiClock className="w-3.5 h-3.5" />
                             {timeLeftLabel}
                         </span>
                     )}
                 </div>
             </div>
-        </button>
+        </div>
     );
 }
