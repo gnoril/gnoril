@@ -9,6 +9,7 @@ import {
     FiSend,
     FiSettings,
 } from 'react-icons/fi';
+import { Highlighter } from 'lucide-react';
 import {
     GLOBAL_CHAT_BOOK_ID,
     fetchBooks,
@@ -385,8 +386,15 @@ export function GlobalChatPage() {
                             onClick={() => navigate('/highlights')}
                             className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
                         >
-                            <FiBookmark className="w-4 h-4 shrink-0" />
+                            <Highlighter className="w-4 h-4 shrink-0" />
                             <span>Highlights</span>
+                        </button>
+                        <button
+                            onClick={() => navigate('/bookmarks')}
+                            className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+                        >
+                            <FiBookmark className="w-4 h-4 shrink-0" />
+                            <span>Bookmarks</span>
                         </button>
                         <button
                             onClick={() => navigate('/processing')}
@@ -475,6 +483,7 @@ export function GlobalChatPage() {
                                 className="relative w-full"
                             >
                                 <input
+                                    autoFocus
                                     type="text"
                                     value={input}
                                     onChange={(e) => setInput(e.target.value)}
@@ -582,6 +591,7 @@ export function GlobalChatPage() {
                                 className="relative max-w-6xl mx-auto"
                             >
                                 <input
+                                    autoFocus
                                     type="text"
                                     value={input}
                                     onChange={(e) => setInput(e.target.value)}

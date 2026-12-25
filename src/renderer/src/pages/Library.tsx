@@ -13,10 +13,14 @@ import {
     createBook,
     deleteBook,
     fetchProcessingJobs,
+    fetchBookmarks,
+    deleteBookmark,
+    type BookmarkItem,
     type Collection,
     type ProcessingJob
 } from '@/services/api';
 import { ReadingHeatmap } from '@/components/library/ReadingHeatmap';
+import { ContinueReadingCard } from '@/components/library/ContinueReadingCard';
 import { useBookStore, type Annotation } from '@/stores/bookStore';
 import { useAuthStore, API_BASE_URL } from '@/stores/kratosAuthStore';
 import {
@@ -39,6 +43,7 @@ import {
     FiFolder,
     FiPlus
 } from 'react-icons/fi';
+import { Highlighter } from 'lucide-react';
 
 interface UIBook {
     id: string;
@@ -55,7 +60,7 @@ interface UIBook {
 
 type ViewMode = 'grid' | 'list';
 type FilterType = 'all' | 'epub' | 'pdf' | 'recent';
-type TabType = 'library' | 'highlights' | 'processing';
+type TabType = 'library' | 'highlights' | 'bookmarks' | 'processing';
 
 export function Library() {
     const navigate = useNavigate();
@@ -70,6 +75,7 @@ export function Library() {
     const activeTab: TabType = useMemo(() => {
         const path = location.pathname;
         if (path.includes('/highlights')) return 'highlights';
+        if (path.includes('/bookmarks')) return 'bookmarks';
         if (path.includes('/processing')) return 'processing';
         return 'library';
     }, [location.pathname]);
@@ -84,11 +90,46 @@ export function Library() {
     const [importUrl, setImportUrl] = useState('');
     const [processingJobs, setProcessingJobs] = useState<ProcessingJob[]>([]);
     const [collections, setCollections] = useState<Collection[]>([]);
+    const [allBookmarks, setAllBookmarks] = useState<BookmarkItem[]>([]);
+
+    useEffect(() => {
+        if (activeTab === 'bookmarks') {
+            fetchBookmarks('')
+                .then((res) => setAllBookmarks(res.bookmarks || []))
+                .catch(() => setAllBookmarks([]));
+        }
+    }, [activeTab]);
+
+    const handleDeleteBookmarkFromLibrary = async (bookmarkId: string) => {
+        try {
+            await deleteBookmark(bookmarkId);
+            setAllBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+        } catch {
+            // ignore
+        }
+    };
     const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
     const [showNewCollectionModal, setShowNewCollectionModal] = useState(false);
     const [newCollectionName, setNewCollectionName] = useState('');
     const [collectionTargetBook, setCollectionTargetBook] = useState<UIBook | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (activeTab !== 'library') return;
+            const target = e.target as HTMLElement | null;
+            if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
+                return;
+            }
+            if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [activeTab]);
 
     const { getAnnotations } = useBookStore();
     const { checkAuth } = useAuthStore();
@@ -497,10 +538,18 @@ export function Library() {
                     <SidebarButton
                         active={activeTab === 'highlights'}
                         onClick={() => navigate('/highlights')}
-                        icon={<FiBookmark className="w-4 h-4" />}
+                        icon={<Highlighter className="w-4 h-4" />}
                         collapsed={isSidebarCollapsed}
                     >
                         Highlights
+                    </SidebarButton>
+                    <SidebarButton
+                        active={activeTab === 'bookmarks'}
+                        onClick={() => navigate('/bookmarks')}
+                        icon={<FiBookmark className="w-4 h-4" />}
+                        collapsed={isSidebarCollapsed}
+                    >
+                        Bookmarks
                     </SidebarButton>
                     <SidebarButton
                         active={activeTab === 'processing'}
@@ -544,8 +593,9 @@ export function Library() {
                     <div className="flex-1 max-w-xl relative mx-4">
                         <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                         <input
+                            ref={searchInputRef}
                             type="text"
-                            placeholder="Search your library..."
+                            placeholder="Search your library... (/)"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             className="w-full pl-9 pr-8 py-2 bg-muted/20 border border-border rounded-md text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary/50 focus:bg-background transition-colors"
@@ -565,21 +615,6 @@ export function Library() {
                     <div className="min-w-[200px] flex-none flex justify-end items-center gap-2">
                         {activeTab === 'library' && (
                             <div className="flex items-center gap-3">
-                                <div className="flex items-center gap-1 bg-muted/20 p-1 rounded-lg border border-border">
-                                    <FilterButton active={filter === 'all'} onClick={() => setFilter('all')}>All</FilterButton>
-                                    <FilterButton active={filter === 'epub'} onClick={() => setFilter('epub')}>EPUB</FilterButton>
-                                    <FilterButton active={filter === 'pdf'} onClick={() => setFilter('pdf')}>PDF</FilterButton>
-                                </div>
-                                <div className="w-px h-6 bg-border mx-1" />
-                                <button
-                                    onClick={() => setShowUrlModal(true)}
-                                    className="px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-muted/40 transition-colors flex items-center gap-1.5 text-foreground"
-                                    title="Import PDF or EPUB from URL"
-                                >
-                                    <FiLink className="w-3.5 h-3.5" />
-                                    Import URL
-                                </button>
-                                <div className="w-px h-6 bg-border mx-1" />
                                 <div className="flex gap-1">
                                     <button
                                         onClick={() => setViewMode('grid')}
@@ -604,6 +639,17 @@ export function Library() {
                     {activeTab === 'library' && (
                         <>
                             <ReadingHeatmap />
+
+                            {books.length > 0 && (
+                                <ContinueReadingCard
+                                    book={
+                                        [...books].sort(
+                                            (a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)
+                                        )[0]
+                                    }
+                                    onOpen={handleOpenBook}
+                                />
+                            )}
 
                             {/* Collections Filter Bar */}
                             {books.length > 0 && (
@@ -706,6 +752,87 @@ export function Library() {
                                 </div>
                             )}
                         </>
+                    )}
+
+                    {activeTab === 'bookmarks' && (
+                        <div className="space-y-4">
+                            {allBookmarks.length === 0 ? (
+                                <div className="flex flex-col items-center justify-center py-20 text-muted-foreground space-y-2">
+                                    <FiBookmark className="w-8 h-8 opacity-40" />
+                                    <p className="text-sm">No bookmarks yet.</p>
+                                    <p className="text-xs opacity-70">Open a book and click the bookmark icon in the header to save pages.</p>
+                                </div>
+                            ) : (
+                                Object.entries(
+                                    allBookmarks.reduce<Record<string, BookmarkItem[]>>((acc, bm) => {
+                                        if (!acc[bm.book_id]) acc[bm.book_id] = [];
+                                        acc[bm.book_id].push(bm);
+                                        return acc;
+                                    }, {})
+                                ).map(([bId, items]) => {
+                                    const book = books.find((b) => b.id === bId);
+                                    return (
+                                        <div key={bId} className="rounded-xl border border-border bg-muted/10 overflow-hidden">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleOpenBook(bId)}
+                                                className="w-full flex items-center gap-3 px-4 py-3 border-b border-border/60 hover:bg-muted/20 transition-colors text-left"
+                                            >
+                                                <div className="w-8 h-11 rounded bg-muted overflow-hidden shrink-0 border border-border">
+                                                    {book?.coverImage && (
+                                                        <img src={book.coverImage} alt={book.title} className="w-full h-full object-cover" />
+                                                    )}
+                                                </div>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="text-sm font-semibold text-foreground truncate">
+                                                        {book?.title || 'Untitled Book'}
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">
+                                                        {items.length} {items.length === 1 ? 'bookmark' : 'bookmarks'}
+                                                    </div>
+                                                </div>
+                                            </button>
+                                            <div className="divide-y divide-border/50">
+                                                {items.map((bm) => (
+                                                    <div
+                                                        key={bm.id}
+                                                        className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors group"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => navigate(`/book/${bId}`, { state: { jumpToCfi: bm.cfi } })}
+                                                            className="flex-1 min-w-0 text-left space-y-0.5"
+                                                        >
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="text-xs font-medium text-foreground truncate">
+                                                                    {bm.label || bm.chapter_title || 'Bookmark'}
+                                                                </span>
+                                                                <span className="shrink-0 text-[10px] font-mono text-muted-foreground">
+                                                                    {Math.round(bm.progress_percent || 0)}%
+                                                                </span>
+                                                            </div>
+                                                            {bm.label && bm.chapter_title && (
+                                                                <div className="text-[11px] text-muted-foreground truncate">
+                                                                    {bm.chapter_title}
+                                                                </div>
+                                                            )}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteBookmarkFromLibrary(bm.id)}
+                                                            className="shrink-0 p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 transition-all"
+                                                            title="Delete bookmark"
+                                                        >
+                                                            <FiTrash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
                     )}
 
                     {activeTab === 'highlights' && (
@@ -1077,6 +1204,7 @@ function HighlightsView({
     onOpenBook: (id: string) => void;
 }) {
     const navigate = useNavigate();
+    const [preview, setPreview] = useState<{ book: UIBook; highlight: Annotation } | null>(null);
     if (booksWithHighlights.length === 0) {
         return (
             <div className="text-center py-12">
@@ -1115,7 +1243,7 @@ function HighlightsView({
                             <div
                                 key={highlight.cfiRange}
                                 className="border border-border rounded p-2 cursor-pointer hover:border-border/80 hover:bg-muted/10 transition-colors"
-                                onClick={() => navigate(`/book/${book.id}/highlights`)}
+                                onClick={() => setPreview({ book, highlight })}
                             >
                                 {highlight.text && (
                                     <p className="text-xs text-foreground mb-1">"{highlight.text}"</p>
@@ -1131,6 +1259,67 @@ function HighlightsView({
                     </div>
                 </div>
             ))}
+
+            {preview && (
+                <div
+                    className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+                    onClick={() => setPreview(null)}
+                >
+                    <div
+                        className="w-full max-w-lg rounded-2xl border border-border bg-background shadow-2xl overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border">
+                            <div className="min-w-0">
+                                <div className="text-sm font-semibold text-foreground truncate">{preview.book.title}</div>
+                                {preview.highlight.chapter && (
+                                    <div className="text-xs text-muted-foreground truncate">{preview.highlight.chapter}</div>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setPreview(null)}
+                                className="p-1 rounded text-muted-foreground hover:text-foreground"
+                            >
+                                <FiX className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            {preview.highlight.text && (
+                                <blockquote className="text-sm text-foreground/90 leading-relaxed italic border-l-2 border-primary/50 pl-4">
+                                    “{preview.highlight.text}”
+                                </blockquote>
+                            )}
+                            {preview.highlight.note && (
+                                <div className="rounded-lg bg-muted/30 border border-border/60 p-3 text-xs text-foreground/80">
+                                    {preview.highlight.note}
+                                </div>
+                            )}
+                            <div className="flex justify-end gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setPreview(null)}
+                                    className="px-3 py-1.5 rounded-lg border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+                                >
+                                    Close
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const targetBookId = preview.book.id;
+                                        const targetCfi = preview.highlight.cfiRange;
+                                        setPreview(null);
+                                        navigate(`/book/${targetBookId}`, { state: { jumpToCfi: targetCfi } });
+                                    }}
+                                    className="px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity"
+                                >
+                                    Open in Book
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

@@ -10,12 +10,22 @@ import type { Annotation, ActiveAnnotationState } from '@/types/annotation';
 import { SelectionMenu } from './reader/SelectionMenu';
 import { NotePopup } from './reader/NotePopup';
 import { TOCSidebar } from './reader/TOCSidebar';
+import { InBookSearchPopover } from './reader/InBookSearchPopover';
+import { BookmarksPopover } from './reader/BookmarksPopover';
 import type { TOCItem } from '@/types';
 import { ChatSidebar } from './chat/ChatSidebar';
 import { BookInfo, type BookMetadata } from './BookInfo';
 import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
 import { useBookStore } from '@/stores';
-import { fetchSettings, updateSettings } from '@/services/api';
+import {
+    fetchSettings,
+    updateSettings,
+    fetchBookmarks,
+    createBookmark,
+    deleteBookmark,
+    type InBookSearchHit,
+    type BookmarkItem,
+} from '@/services/api';
 import {
     DEFAULT_READING_FONT,
     injectReadingFont,
@@ -45,6 +55,7 @@ interface EpubReaderProps {
     onChatSessionChange?: (sessionId: string) => void;
     onProgressChange?: (progress: number) => void;
     onUserActivity?: () => void;
+    initialJumpCfi?: string | null;
 }
 
 interface Selection {
@@ -67,12 +78,16 @@ export default function EpubReader({
     onCloseSidebar,
     onChatSessionChange: _onChatSessionChange,
     onProgressChange,
-    onUserActivity
+    onUserActivity,
+    initialJumpCfi
 }: EpubReaderProps) {
     const viewerRef = useRef<HTMLDivElement>(null);
     const [_book, setBook] = useState<Book | null>(null);
     const [rendition, setRendition] = useState<Rendition | null>(null);
     const [showSettings, setShowSettings] = useState(false);
+    const [showSearch, setShowSearch] = useState(false);
+    const [showBookmarks, setShowBookmarks] = useState(false);
+    const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
     const [sidebarWidth, setSidebarWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth * 0.45 : 400);
 
     // Sidebar & Navigation States
@@ -1290,6 +1305,27 @@ export default function EpubReader({
                 doc.addEventListener('keydown', notifyActivity, { passive: true });
                 doc.addEventListener('wheel', notifyActivity, { passive: true });
                 doc.addEventListener('scroll', notifyActivity, { passive: true });
+                // Forward non-input keystrokes from inside the EPUB iframe to the parent window
+                // so Ctrl+K, ?, /, h/l, gg/G, t, c, m, s work while focused inside the book.
+                doc.addEventListener('keydown', (e: KeyboardEvent) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
+                        return;
+                    }
+                    if ((e.metaKey || e.ctrlKey) && ['k', 'f', '=', '+', '-', '0'].includes(e.key.toLowerCase())) {
+                        e.preventDefault();
+                    }
+                    window.dispatchEvent(new KeyboardEvent('keydown', {
+                        key: e.key,
+                        code: e.code,
+                        ctrlKey: e.ctrlKey,
+                        metaKey: e.metaKey,
+                        shiftKey: e.shiftKey,
+                        altKey: e.altKey,
+                        bubbles: true,
+                        cancelable: true,
+                    }));
+                });
             }
             if (win) {
                 win.addEventListener('scroll', notifyActivity, { passive: true });
@@ -1569,8 +1605,151 @@ export default function EpubReader({
         return () => clearTimeout(timer);
     }, [isChatOpen, rendition, sidebarWidth]);
 
+    const hasJumpedInitialRef = useRef(false);
+    useEffect(() => {
+        if (!rendition || !initialJumpCfi || hasJumpedInitialRef.current) return;
+        hasJumpedInitialRef.current = true;
+        currentCfiRef.current = initialJumpCfi;
+        pendingAnchorCfiRef.current = initialJumpCfi;
+        rendition.display(initialJumpCfi);
+    }, [rendition, initialJumpCfi]);
+
+    const handleSearchSelect = (hit: InBookSearchHit) => {
+        const target = hit.xhtml_path || hit.cfi || '';
+        if (target) {
+            handleNavigate(target, hit.snippet);
+        }
+    };
+
+    useEffect(() => {
+        let lastGTime = 0;
+        const onFindKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+                e.preventDefault();
+                setShowBookmarks(false);
+                setShowSearch((prev) => !prev);
+                return;
+            }
+            const target = e.target as HTMLElement | null;
+            if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
+                return;
+            }
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+            if (e.key === '/') {
+                e.preventDefault();
+                setShowBookmarks(false);
+                setShowSearch(true);
+            } else if (e.key === 'h') {
+                pendingAnchorCfiRef.current = null;
+                rendition?.prev();
+            } else if (e.key === 'l') {
+                pendingAnchorCfiRef.current = null;
+                rendition?.next();
+            } else if (e.key === 'm') {
+                setShowSearch(false);
+                setShowBookmarks((prev) => !prev);
+            } else if (e.key === 't') {
+                setIsSidebarOpen(!isSidebarOpen);
+            } else if (e.key === 'c') {
+                setIsChatOpen(!isChatOpen);
+            } else if (e.key === 's') {
+                setShowSettings((prev) => !prev);
+            } else if (e.key === 'G') {
+                pendingAnchorCfiRef.current = null;
+                const spineItems: any[] = (_book as any)?.spine?.spineItems || [];
+                const last = spineItems[spineItems.length - 1];
+                if (last?.href) rendition?.display(last.href);
+            } else if (e.key === 'g') {
+                const now = Date.now();
+                if (now - lastGTime < 500) {
+                    pendingAnchorCfiRef.current = null;
+                    const spineItems: any[] = (_book as any)?.spine?.spineItems || [];
+                    const first = spineItems[0];
+                    if (first?.href) rendition?.display(first.href);
+                    lastGTime = 0;
+                } else {
+                    lastGTime = now;
+                }
+            }
+        };
+        window.addEventListener('keydown', onFindKey);
+        return () => window.removeEventListener('keydown', onFindKey);
+    }, [rendition, _book, isSidebarOpen, isChatOpen]);
+
+    useEffect(() => {
+        if (!effectiveBookId) return;
+        let cancelled = false;
+        fetchBookmarks(effectiveBookId)
+            .then((res) => {
+                if (!cancelled) setBookmarks(res.bookmarks || []);
+            })
+            .catch(() => {
+                if (!cancelled) setBookmarks([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [effectiveBookId]);
+
+    const currentBookmarkCfi = currentCfiRef.current || storedProgress?.currentCfi || '';
+    const isCurrentBookmarked = Boolean(
+        currentBookmarkCfi && bookmarks.some((b) => b.cfi === currentBookmarkCfi)
+    );
+
+    const handleAddBookmark = async (label?: string) => {
+        if (!effectiveBookId) return;
+        const cfi = currentCfiRef.current || (rendition?.location as any)?.start?.cfi || storedProgress?.currentCfi || '';
+        if (!cfi) return;
+        try {
+            const created = await createBookmark({
+                book_id: effectiveBookId,
+                cfi,
+                label,
+                chapter_title: chapterTitle,
+                progress_percent: progress,
+            });
+            setBookmarks((prev) =>
+                [...prev, created].sort((a, b) => (a.progress_percent || 0) - (b.progress_percent || 0))
+            );
+        } catch (err) {
+            console.warn('Failed to create bookmark:', err);
+        }
+    };
+
+    const handleDeleteBookmark = async (bookmarkId: string) => {
+        try {
+            await deleteBookmark(bookmarkId);
+            setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+        } catch (err) {
+            console.warn('Failed to delete bookmark:', err);
+        }
+    };
+
+    const handleSelectBookmark = (bm: BookmarkItem) => {
+        if (bm.cfi) {
+            handleNavigate(bm.cfi);
+        }
+        setShowBookmarks(false);
+    };
+
     return (
         <>
+            <InBookSearchPopover
+                bookId={effectiveBookId}
+                isOpen={showSearch}
+                onClose={() => setShowSearch(false)}
+                onSelectResult={handleSearchSelect}
+            />
+            <BookmarksPopover
+                isOpen={showBookmarks}
+                bookmarks={bookmarks}
+                isCurrentBookmarked={isCurrentBookmarked}
+                onClose={() => setShowBookmarks(false)}
+                onAddCurrent={handleAddBookmark}
+                onSelect={handleSelectBookmark}
+                onDelete={handleDeleteBookmark}
+            />
             <ReaderLayout
                 isSidebarOpen={isChatOpen}
                 sidebarWidth={sidebarWidth}
@@ -1586,8 +1765,19 @@ export default function EpubReader({
                         onToggleSettings={() => setShowSettings(!showSettings)}
                         onToggleChat={() => setIsChatOpen(!isChatOpen)}
                         onToggleTOC={() => setIsSidebarOpen(!isSidebarOpen)}
+                        onToggleSearch={() => {
+                            setShowBookmarks(false);
+                            setShowSearch((prev) => !prev);
+                        }}
+                        onToggleBookmarks={() => {
+                            setShowSearch(false);
+                            setShowBookmarks((prev) => !prev);
+                        }}
                         isChatOpen={isChatOpen}
                         isTocOpen={isSidebarOpen}
+                        isSearchOpen={showSearch}
+                        isBookmarksOpen={showBookmarks}
+                        isCurrentBookmarked={isCurrentBookmarked}
                     />
                 }
                 content={

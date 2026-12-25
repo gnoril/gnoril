@@ -279,6 +279,8 @@ export function BookReader() {
         }
     };
 
+    const jumpToCfi = (location.state as { jumpToCfi?: string } | null)?.jumpToCfi || null;
+
     if (loading) {
         return (
             <div className="min-h-screen bg-background flex items-center justify-center">
@@ -323,6 +325,7 @@ export function BookReader() {
                     onCloseSidebar={handleCloseSidebar}
                     onChatSessionChange={handleChatSessionChange}
                     onProgressChange={handleProgressChange}
+                    initialJumpCfi={jumpToCfi}
                 />
             ) : (
                 <EpubReader
@@ -339,6 +342,7 @@ export function BookReader() {
                     onChatSessionChange={handleChatSessionChange}
                     onProgressChange={handleProgressChange}
                     onUserActivity={markActivity}
+                    initialJumpCfi={jumpToCfi}
                 />
             )}
         </div>

@@ -26,7 +26,33 @@ export async function extractBookMetadata(
   filePath: string,
   fileType: string
 ): Promise<{ title: string; author: string; coverUrl: string }> {
-  const fallbackTitle = path.basename(filePath).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+  const rawBase = path.basename(filePath).replace(/\.[^.]+$/, '');
+  const strippedBase = rawBase.replace(/^\d{10,14}[_-]+/, '').trim();
+  const fallbackTitle = (strippedBase || rawBase).replace(/[_-]+/g, ' ').trim();
+
+  if (fileType.toLowerCase() === 'pdf' || filePath.toLowerCase().endsWith('.pdf')) {
+    try {
+      const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const data = new Uint8Array(fs.readFileSync(filePath));
+      const doc = await pdfjsLib.getDocument({ data, useSystemFonts: true }).promise;
+      try {
+        const meta = await doc.getMetadata().catch(() => null);
+        const info = (meta?.info || {}) as Record<string, any>;
+        const pdfTitle = typeof info.Title === 'string' ? info.Title.trim() : '';
+        const pdfAuthor = typeof info.Author === 'string' ? info.Author.trim() : '';
+        return {
+          title: pdfTitle || fallbackTitle,
+          author: pdfAuthor || 'Unknown Author',
+          coverUrl: '',
+        };
+      } finally {
+        await (doc as any).destroy?.().catch(() => {});
+      }
+    } catch {
+      return { title: fallbackTitle, author: 'Unknown Author', coverUrl: '' };
+    }
+  }
+
   if (fileType.toLowerCase() !== 'epub' && !filePath.toLowerCase().endsWith('.epub')) {
     return { title: fallbackTitle, author: 'Unknown Author', coverUrl: '' };
   }

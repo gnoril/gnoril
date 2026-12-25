@@ -104,6 +104,60 @@ function buildFtsQuery(tokens: string[]): string {
   return tokens.slice(0, 8).map((t) => `"${t}"`).join(' OR ');
 }
 
+interface CachedBookEmbeddingEntry {
+  chunkId: number;
+  chapterName: string;
+  vec: Float32Array;
+}
+
+const MAX_CACHED_BOOKS = 20;
+const bookEmbeddingCache = new Map<string, { chunkCount: number; entries: CachedBookEmbeddingEntry[] }>();
+
+export function invalidateBookEmbeddingCache(bookId?: string): void {
+  if (bookId) {
+    bookEmbeddingCache.delete(bookId);
+  } else {
+    bookEmbeddingCache.clear();
+  }
+}
+
+function getBookEmbeddings(bookId: string): CachedBookEmbeddingEntry[] {
+  const db = getDb();
+  const countRow = db
+    .prepare(`SELECT COUNT(*) as cnt FROM chunks WHERE book_id = ?`)
+    .get(bookId) as { cnt: number } | undefined;
+  const chunkCount = Number(countRow?.cnt || 0);
+  if (chunkCount === 0) {
+    bookEmbeddingCache.delete(bookId);
+    return [];
+  }
+
+  const cached = bookEmbeddingCache.get(bookId);
+  if (cached && cached.chunkCount === chunkCount) {
+    // Refresh LRU order
+    bookEmbeddingCache.delete(bookId);
+    bookEmbeddingCache.set(bookId, cached);
+    return cached.entries;
+  }
+
+  const rows = db
+    .prepare(`SELECT chunk_id, chapter_name, embedding FROM chunks WHERE book_id = ? AND embedding IS NOT NULL`)
+    .all(bookId) as { chunk_id: number; chapter_name: string; embedding: Buffer }[];
+
+  const entries: CachedBookEmbeddingEntry[] = rows.map((r) => ({
+    chunkId: r.chunk_id,
+    chapterName: r.chapter_name || '',
+    vec: new Float32Array(bufferToFloat32(r.embedding)),
+  }));
+
+  if (bookEmbeddingCache.size >= MAX_CACHED_BOOKS) {
+    const oldestKey = bookEmbeddingCache.keys().next().value;
+    if (oldestKey) bookEmbeddingCache.delete(oldestKey);
+  }
+  bookEmbeddingCache.set(bookId, { chunkCount, entries });
+  return entries;
+}
+
 export function hybridSearch(params: {
   bookId: string;
   queryVector: Float32Array;
@@ -117,32 +171,17 @@ export function hybridSearch(params: {
   const matchedChapter = params.chapterName ? matchChapterName(params.bookId, params.chapterName) : null;
   const maxChunkId = params.maxChunkId && params.maxChunkId > 0 ? params.maxChunkId : 0;
 
-  let sql = `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, embedding FROM chunks WHERE book_id = ?`;
-  const sqlArgs: any[] = [params.bookId];
-  if (matchedChapter) {
-    sql += ` AND chapter_name = ?`;
-    sqlArgs.push(matchedChapter);
-  }
-  if (maxChunkId > 0) {
-    sql += ` AND chunk_id <= ?`;
-    sqlArgs.push(maxChunkId);
-  }
-
-  const rows = db.prepare(sql).all(...sqlArgs) as ChunkRow[];
-  if (rows.length === 0) return [];
-
-  const byChunkId = new Map<number, ChunkRow>();
+  const entries = getBookEmbeddings(params.bookId);
   const vecScores: { chunkId: number; score: number }[] = [];
 
-  for (const row of rows) {
-    byChunkId.set(row.chunk_id, row);
-    if (row.embedding && params.queryVector.length > 0) {
-      const vec = bufferToFloat32(row.embedding);
-      vecScores.push({ chunkId: row.chunk_id, score: cosineSimilarity(params.queryVector, vec) });
+  if (params.queryVector.length > 0) {
+    for (const entry of entries) {
+      if (matchedChapter && entry.chapterName !== matchedChapter) continue;
+      if (maxChunkId > 0 && entry.chunkId > maxChunkId) continue;
+      vecScores.push({ chunkId: entry.chunkId, score: cosineSimilarity(params.queryVector, entry.vec) });
     }
+    vecScores.sort((a, b) => b.score - a.score);
   }
-
-  vecScores.sort((a, b) => b.score - a.score);
 
   // FTS5 BM25 keyword search
   const bm25Order: number[] = [];
@@ -150,14 +189,20 @@ export function hybridSearch(params: {
 
   if (ftsQuery) {
     try {
-      const ftsRows = db
-        .prepare(
-          `SELECT chunk_id FROM chunks_fts WHERE book_id = ? AND chunks_fts MATCH ? ORDER BY bm25(chunks_fts) LIMIT ?`
-        )
-        .all(params.bookId, ftsQuery, topK * 4) as { chunk_id: number }[];
-      for (const r of ftsRows) {
-        if (byChunkId.has(r.chunk_id)) bm25Order.push(r.chunk_id);
+      let ftsSql = `SELECT f.chunk_id FROM chunks_fts f JOIN chunks c ON c.book_id = f.book_id AND c.chunk_id = f.chunk_id WHERE f.book_id = ? AND chunks_fts MATCH ?`;
+      const ftsArgs: any[] = [params.bookId, ftsQuery];
+      if (matchedChapter) {
+        ftsSql += ` AND c.chapter_name = ?`;
+        ftsArgs.push(matchedChapter);
       }
+      if (maxChunkId > 0) {
+        ftsSql += ` AND c.chunk_id <= ?`;
+        ftsArgs.push(maxChunkId);
+      }
+      ftsSql += ` ORDER BY bm25(chunks_fts) LIMIT ?`;
+      ftsArgs.push(topK * 4);
+      const ftsRows = db.prepare(ftsSql).all(...ftsArgs) as { chunk_id: number }[];
+      for (const r of ftsRows) bm25Order.push(r.chunk_id);
     } catch {
       // Ignore malformed FTS query
     }
@@ -177,6 +222,21 @@ export function hybridSearch(params: {
   const ranked = Array.from(rrfScores.entries())
     .sort((a, b) => b[1] - a[1])
     .slice(0, topK);
+
+  if (ranked.length === 0) return [];
+
+  const topIds = ranked.map(([cid]) => cid);
+  const placeholders = topIds.map(() => '?').join(',');
+  const fetchedRows = db
+    .prepare(
+      `SELECT id, book_id, chunk_id, chapter_name, text, coordinates_json, NULL as embedding FROM chunks WHERE book_id = ? AND chunk_id IN (${placeholders})`
+    )
+    .all(params.bookId, ...topIds) as ChunkRow[];
+
+  const byChunkId = new Map<number, ChunkRow>();
+  for (const row of fetchedRows) {
+    byChunkId.set(row.chunk_id, row);
+  }
 
   return ranked
     .map(([cid, rrf]) => {
@@ -582,10 +642,11 @@ export function searchLibrary(params: {
     });
   }
 
-  // 2. Highlights / annotations search
+  // 2. Highlights / annotations search (hybrid keyword + semantic embeddings)
   const annotations: LibraryAnnotationHit[] = [];
-  if (params.includeAnnotations !== false && tokens.length > 0) {
-    let annSql = `SELECT id, book_id, type, color, chapter_title, text, note, created_at FROM annotations`;
+  const hasQueryVec = Boolean(params.queryVector && params.queryVector.length > 0);
+  if (params.includeAnnotations !== false && (tokens.length > 0 || hasQueryVec)) {
+    let annSql = `SELECT id, book_id, type, color, chapter_title, text, note, created_at, embedding FROM annotations`;
     const annArgs: any[] = [];
     if (bookIds.length > 0) {
       const placeholders = bookIds.map(() => '?').join(', ');
@@ -594,10 +655,15 @@ export function searchLibrary(params: {
     }
     const annRows = db.prepare(annSql).all(...annArgs) as any[];
     const scoredAnn = annRows
-      .map((a) => ({
-        row: a,
-        score: scoreTextMatch(`${a.text || ''} ${a.note || ''} ${a.chapter_title || ''}`, queryLower, tokens),
-      }))
+      .map((a) => {
+        const kwScore = scoreTextMatch(`${a.text || ''} ${a.note || ''} ${a.chapter_title || ''}`, queryLower, tokens);
+        let semScore = 0;
+        if (hasQueryVec && a.embedding) {
+          semScore = cosineSimilarity(params.queryVector, bufferToFloat32(a.embedding));
+        }
+        const total = kwScore + (semScore > 0.25 ? semScore * 10 : 0);
+        return { row: a, score: total };
+      })
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, 10);

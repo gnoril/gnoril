@@ -2,10 +2,10 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { getDb, getUploadsDir } from './db';
+import { getDb, getUploadsDir, float32ToBuffer } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
-import { searchLibrary } from './search';
+import { getPassageByProgress, searchLibrary } from './search';
 import { embedQuery } from './embeddings';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
 
@@ -428,11 +428,81 @@ export async function startLocalServer(): Promise<number> {
           return;
         }
 
+        if (sub === 'search' && req.method === 'GET') {
+          const q = (url.searchParams.get('q') || '').trim();
+          const limit = Math.min(80, Math.max(1, Number(url.searchParams.get('limit') || 40)));
+          if (!q) return sendJson(req, res, 200, { query: q, results: [] });
+
+          const rows = db
+            .prepare(
+              `SELECT chunk_id, chapter_name, text, coordinates_json
+               FROM chunks
+               WHERE book_id = ? AND LOWER(text) LIKE ?
+               ORDER BY chunk_id ASC
+               LIMIT ?`
+            )
+            .all(bookId, `%${q.toLowerCase()}%`, limit) as {
+              chunk_id: number;
+              chapter_name: string;
+              text: string;
+              coordinates_json: string;
+            }[];
+
+          const qLower = q.toLowerCase();
+          const results = rows.map((row) => {
+            let coords: Record<string, any> = {};
+            try {
+              coords = JSON.parse(row.coordinates_json || '{}');
+            } catch {
+              coords = {};
+            }
+            const clean = String(row.text || '').replace(/\s+/g, ' ').trim();
+            const matchIdx = clean.toLowerCase().indexOf(qLower);
+            const start = Math.max(0, matchIdx - 60);
+            const end = Math.min(clean.length, Math.max(matchIdx, 0) + q.length + 100);
+            const snippet = `${start > 0 ? '…' : ''}${clean.slice(start, end).trim()}${end < clean.length ? '…' : ''}`;
+            const page = Array.isArray(coords.page_range) ? Number(coords.page_range[0]) : null;
+            const xhtmlPath = Array.isArray(coords.xhtml_paths) ? String(coords.xhtml_paths[0] || '') : '';
+            const cfi = coords.epub_cfi_start ? String(coords.epub_cfi_start) : '';
+            return {
+              chunk_id: row.chunk_id,
+              chapter_name: row.chapter_name || '',
+              snippet,
+              match_text: clean.slice(Math.max(0, matchIdx), Math.max(0, matchIdx) + q.length),
+              page: page && Number.isFinite(page) ? page : null,
+              xhtml_path: xhtmlPath || null,
+              cfi: cfi || null,
+            };
+          });
+
+          return sendJson(req, res, 200, { query: q, results });
+        }
+
         if (sub === 'stats' && req.method === 'GET') {
           const prog = db
-            .prepare(`SELECT progress_percent FROM reading_progress WHERE book_id = ?`)
-            .get(bookId) as { progress_percent?: number } | undefined;
+            .prepare(`SELECT current_cfi, progress_percent FROM reading_progress WHERE book_id = ?`)
+            .get(bookId) as { current_cfi?: string; progress_percent?: number } | undefined;
           const progressPercent = Math.max(0, Math.min(100, Number(prog?.progress_percent || 0)));
+          const currentCfi = String(prog?.current_cfi || '');
+
+          let lastChapter: string | null = null;
+          let lastSnippet: string | null = null;
+          if (currentCfi || progressPercent > 0) {
+            try {
+              const passage = getPassageByProgress(bookId, currentCfi, progressPercent, 2);
+              const chunks = passage?.chunks || [];
+              if (chunks.length > 0) {
+                lastChapter = chunks[0].chapter_name || null;
+                const combined = chunks
+                  .map((c: any) => String(c.text || '').replace(/\s+/g, ' ').trim())
+                  .filter(Boolean)
+                  .join(' ');
+                lastSnippet = combined.length > 600 ? `${combined.slice(0, 600).trimEnd()}…` : combined || null;
+              }
+            } catch {
+              // non-fatal if book has no indexed chunks yet
+            }
+          }
 
           const chunkRows = db
             .prepare(`SELECT text FROM chunks WHERE book_id = ? ORDER BY chunk_id ASC`)
@@ -514,6 +584,8 @@ export async function startLocalServer(): Promise<number> {
             user_wpm: userWpm,
             is_personalized: isPersonalized,
             estimated_minutes_left: estimatedMinutesLeft,
+            last_chapter: lastChapter,
+            last_snippet: lastSnippet,
           });
         }
 
@@ -544,6 +616,52 @@ export async function startLocalServer(): Promise<number> {
         }
       }
 
+      // Bookmarks
+      if (pathname === '/bookmarks') {
+        if (req.method === 'GET') {
+          const bookId = url.searchParams.get('book_id') || '';
+          const rows = bookId
+            ? db
+                .prepare(`SELECT * FROM bookmarks WHERE book_id = ? ORDER BY progress_percent ASC, created_at DESC`)
+                .all(bookId)
+            : db
+                .prepare(`SELECT * FROM bookmarks ORDER BY created_at DESC`)
+                .all();
+          return sendJson(req, res, 200, { bookmarks: rows });
+        }
+        if (req.method === 'POST') {
+          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          const bookId = String(body.book_id || '').trim();
+          const cfi = String(body.cfi || '').trim();
+          if (!bookId || !cfi) {
+            return sendJson(req, res, 400, { error: 'book_id and cfi are required' });
+          }
+          const id = body.id || crypto.randomUUID();
+          db.prepare(
+            `INSERT INTO bookmarks (id, book_id, cfi, label, chapter_title, progress_percent)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          ).run(
+            id,
+            bookId,
+            cfi,
+            String(body.label || '').trim(),
+            String(body.chapter_title || '').trim(),
+            Number(body.progress_percent || 0)
+          );
+          const created = db.prepare(`SELECT * FROM bookmarks WHERE id = ?`).get(id);
+          return sendJson(req, res, 201, created);
+        }
+      }
+
+      const bmMatch = pathname.match(/^\/bookmarks\/([^/]+)$/);
+      if (bmMatch && req.method === 'DELETE') {
+        const id = decodeURIComponent(bmMatch[1]);
+        db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(id);
+        res.writeHead(204, corsHeaders(req));
+        res.end();
+        return;
+      }
+
       // Annotations
       if (pathname === '/annotations') {
         if (req.method === 'GET') {
@@ -572,6 +690,14 @@ export async function startLocalServer(): Promise<number> {
             body.rects_json || body.rectsJson || '[]'
           );
           const created = db.prepare(`SELECT * FROM annotations WHERE id = ?`).get(id);
+          const embedText = [body.text || '', body.note || ''].filter(Boolean).join('\n').trim();
+          if (embedText.length >= 4) {
+            void embedQuery(embedText)
+              .then((vec) => {
+                db.prepare(`UPDATE annotations SET embedding = ? WHERE id = ?`).run(float32ToBuffer(vec), id);
+              })
+              .catch(() => {});
+          }
           return sendJson(req, res, 200, created);
         }
       }
@@ -672,6 +798,13 @@ export async function startLocalServer(): Promise<number> {
           ...corsHeaders(req),
         });
 
+        const ac = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) ac.abort();
+        };
+        req.on('close', onClose);
+        res.on('close', onClose);
+
         try {
           await streamChatAgent({
             sessionId: body.session_id || '',
@@ -682,21 +815,33 @@ export async function startLocalServer(): Promise<number> {
             userMessageText: body.user_message_text,
             userRefsJson: body.user_refs_json,
             assistantMessageId: body.assistant_message_id,
+            signal: ac.signal,
             onDelta: (delta) => {
-              res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+              if (!res.writableEnded && !ac.signal.aborted) {
+                res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+              }
             },
             onReferences: (refs) => {
-              res.write(`data: ${JSON.stringify({ references: refs })}\n\n`);
+              if (!res.writableEnded && !ac.signal.aborted) {
+                res.write(`data: ${JSON.stringify({ references: refs })}\n\n`);
+              }
             },
           });
         } catch (err: any) {
-          res.write(
-            `data: ${JSON.stringify({ delta: `\n\n_Error: ${err?.message || String(err)}_` })}\n\n`
-          );
+          if (!ac.signal.aborted && err?.name !== 'AbortError' && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({ delta: `\n\n_Error: ${err?.message || String(err)}_` })}\n\n`
+            );
+          }
+        } finally {
+          req.off('close', onClose);
+          res.off('close', onClose);
         }
 
-        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-        res.end();
+        if (!res.writableEnded && !ac.signal.aborted) {
+          res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+          res.end();
+        }
         return;
       }
 

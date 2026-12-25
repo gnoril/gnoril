@@ -8,7 +8,7 @@ import { generateUUID } from '@/lib/utils';
 import { fetchWithAuth } from '@/services/api';
 import { ChatView } from './ChatView';
 import { HighlightsView } from './HighlightsView';
-import { MessageSquare, Highlighter, Shield } from 'lucide-react';
+import { MessageSquare, Highlighter, Eye, EyeOff } from 'lucide-react';
 
 interface ChatSidebarProps {
     isOpen: boolean;
@@ -421,7 +421,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                             : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
                     }`}
                 >
-                    <Shield size={14} />
+                    {spoilerFree ? <EyeOff size={14} /> : <Eye size={14} />}
                     <span className="hidden sm:inline">No Spoilers</span>
                 </button>
             </div>
