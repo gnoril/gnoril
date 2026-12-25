@@ -765,7 +765,7 @@ export function ResearchPanel({
 
                     {/* Synthesized Brief with Clickable Inline Citations & Direct Edit */}
                     {brief && (
-                        <div className="w-[85%] mx-auto rounded-xl border border-border bg-muted/15 px-6 py-5 shadow-sm space-y-3">
+                        <div className="w-[85%] mx-auto rounded-xl bg-muted/15 px-6 py-5 space-y-3">
                             <div className="flex items-center justify-between gap-2">
                                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     Research Brief
