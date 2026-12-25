@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     FiBook,
+    FiCheck,
     FiCheckCircle,
     FiChevronDown,
     FiChevronRight,
     FiCompass,
+    FiEdit2,
     FiExternalLink,
     FiGitCommit,
     FiLoader,
@@ -16,6 +18,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { API_BASE_URL } from '@/stores/kratosAuthStore';
 import { fetchBooks, type LibrarySearchChunk } from '@/services/api';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { TiptapEditor } from './TiptapEditor';
 
 export interface ResearchRef {
     index: number;
@@ -776,19 +779,25 @@ export function ResearchPanel({
                                             }
                                             setEditingBrief((v) => !v);
                                         }}
-                                        className="px-2.5 py-1 rounded-md border border-border bg-background/60 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+                                        title={editingBrief ? 'Done editing' : 'Edit brief'}
+                                        aria-label={editingBrief ? 'Done editing' : 'Edit brief'}
+                                        className="p-1.5 rounded-md border border-border bg-background/60 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
                                     >
-                                        {editingBrief ? 'Done' : 'Edit'}
+                                        {editingBrief ? <FiCheck className="w-3.5 h-3.5" /> : <FiEdit2 className="w-3.5 h-3.5" />}
                                     </button>
                                 )}
                             </div>
                             {editingBrief ? (
-                                <textarea
-                                    value={brief}
-                                    onChange={(e) => setBrief(e.target.value)}
-                                    rows={Math.max(12, brief.split('\n').length + 2)}
-                                    className="w-full rounded-lg border border-border bg-background/80 p-3 text-sm font-mono text-foreground leading-relaxed focus:outline-none focus:border-primary/50 resize-y"
-                                />
+                                <div className="rounded-lg border border-border bg-background/80 overflow-hidden">
+                                    <TiptapEditor
+                                        content={brief}
+                                        onUpdate={(nextMd) => setBrief(nextMd)}
+                                        toc={[]}
+                                        annotations={[]}
+                                        notes={[]}
+                                        availableBooks={books}
+                                    />
+                                </div>
                             ) : (
                                 <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
                                     <MarkdownRenderer
