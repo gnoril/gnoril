@@ -18,6 +18,15 @@ import type { Annotation } from '@/stores';
 import { SelectionMenu } from './reader/SelectionMenu';
 import { NotePopup } from './reader/NotePopup';
 import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
+import { InBookSearchPopover } from './reader/InBookSearchPopover';
+import { BookmarksPopover } from './reader/BookmarksPopover';
+import {
+    fetchBookmarks,
+    createBookmark,
+    deleteBookmark,
+    type InBookSearchHit,
+    type BookmarkItem,
+} from '@/services/api';
 
 // Configure PDF Worker
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -65,6 +74,9 @@ export default function PdfReader({
     const [selectedSegments, setSelectedSegments] = useState<{ text: string; cfiRange: string }[]>([]);
     const [pendingLink, setPendingLink] = useState<string | null>(null);
     const [containerWidth, setContainerWidth] = useState<number>(800);
+    const [showSearch, setShowSearch] = useState(false);
+    const [showBookmarks, setShowBookmarks] = useState(false);
+    const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
 
     const containerRef = useRef<HTMLDivElement>(null);
     const isChatOpen = sidebarState?.type === 'chat' || sidebarState?.type === 'highlights';
@@ -419,8 +431,93 @@ export default function PdfReader({
             onProgressChange?.(progress);
         }
     }, [progress, onProgressChange, hasRestored, currentPage, bookId, scale, updateReadingProgress]);
+    const handleSearchSelect = (hit: InBookSearchHit) => {
+        if (hit.page && hit.page > 0) {
+            setCurrentPage(hit.page);
+        }
+    };
+
+    useEffect(() => {
+        const onFindKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+                e.preventDefault();
+                setShowSearch((prev) => !prev);
+            }
+        };
+        window.addEventListener('keydown', onFindKey);
+        return () => window.removeEventListener('keydown', onFindKey);
+    }, []);
+
+    useEffect(() => {
+        if (!bookId) return;
+        let cancelled = false;
+        fetchBookmarks(bookId)
+            .then((res) => {
+                if (!cancelled) setBookmarks(res.bookmarks || []);
+            })
+            .catch(() => {
+                if (!cancelled) setBookmarks([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [bookId]);
+
+    const currentPageStr = currentPage.toString();
+    const isCurrentBookmarked = bookmarks.some((b) => b.cfi === currentPageStr);
+
+    const handleAddBookmark = async (label?: string) => {
+        if (!bookId) return;
+        try {
+            const created = await createBookmark({
+                book_id: bookId,
+                cfi: currentPageStr,
+                label,
+                chapter_title: `Page ${currentPage}`,
+                progress_percent: progress,
+            });
+            setBookmarks((prev) =>
+                [...prev, created].sort((a, b) => (a.progress_percent || 0) - (b.progress_percent || 0))
+            );
+        } catch (err) {
+            console.warn('Failed to create bookmark:', err);
+        }
+    };
+
+    const handleDeleteBookmark = async (bookmarkId: string) => {
+        try {
+            await deleteBookmark(bookmarkId);
+            setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+        } catch (err) {
+            console.warn('Failed to delete bookmark:', err);
+        }
+    };
+
+    const handleSelectBookmark = (bm: BookmarkItem) => {
+        const page = parseInt(bm.cfi, 10);
+        if (!isNaN(page) && page > 0 && page <= numPages) {
+            setCurrentPage(page);
+        }
+        setShowBookmarks(false);
+    };
+
     return (
         <>
+            <InBookSearchPopover
+                bookId={bookId}
+                isOpen={showSearch}
+                onClose={() => setShowSearch(false)}
+                onSelectResult={handleSearchSelect}
+            />
+            <BookmarksPopover
+                isOpen={showBookmarks}
+                bookmarks={bookmarks}
+                isCurrentBookmarked={isCurrentBookmarked}
+                onClose={() => setShowBookmarks(false)}
+                onAddCurrent={handleAddBookmark}
+                onSelect={handleSelectBookmark}
+                onDelete={handleDeleteBookmark}
+            />
             <style>{`
                 /* PDF Page Container */
                 .react-pdf__Document {
@@ -480,8 +577,19 @@ export default function PdfReader({
                         onClose={onClose}
                         onToggleChat={() => isChatOpen ? onCloseSidebar?.() : onOpenChat?.()}
                         onToggleTOC={() => sidebarState?.type === 'toc' ? onCloseSidebar?.() : onOpenToc?.()}
+                        onToggleSearch={() => {
+                            setShowBookmarks(false);
+                            setShowSearch((prev) => !prev);
+                        }}
+                        onToggleBookmarks={() => {
+                            setShowSearch(false);
+                            setShowBookmarks((prev) => !prev);
+                        }}
                         isChatOpen={!!isChatOpen}
                         isTocOpen={sidebarState?.type === 'toc'}
+                        isSearchOpen={showSearch}
+                        isBookmarksOpen={showBookmarks}
+                        isCurrentBookmarked={isCurrentBookmarked}
                         leftControls={
                             <>
                                 <Button variant="ghost" size="icon" onClick={zoomOut} className="bg-background border border-border hover:bg-accent shadow-sm">

@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { Button } from "@/components/ui/button";
-import { FiX, FiSettings, FiMessageSquare, FiBook } from 'react-icons/fi';
+import { FiX, FiSettings, FiMessageSquare, FiBook, FiSearch, FiBookmark } from 'react-icons/fi';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface ReaderHeaderProps {
@@ -15,11 +15,16 @@ interface ReaderHeaderProps {
     onToggleSettings?: () => void;
     onToggleChat: () => void;
     onToggleTOC?: () => void;
+    onToggleSearch?: () => void;
+    onToggleBookmarks?: () => void;
     onTitleClick?: () => void;
 
     // State
     isChatOpen: boolean;
     isTocOpen?: boolean;
+    isSearchOpen?: boolean;
+    isBookmarksOpen?: boolean;
+    isCurrentBookmarked?: boolean;
 
     // Slots
     leftControls?: React.ReactNode;
@@ -36,21 +41,94 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
     onToggleSettings,
     onToggleChat,
     onToggleTOC,
+    onToggleSearch,
+    onToggleBookmarks,
     onTitleClick,
     isChatOpen,
     isTocOpen,
+    isSearchOpen,
+    isBookmarksOpen,
+    isCurrentBookmarked,
     leftControls,
     className
 }) => {
     return (
         <div className={`group/header w-full flex justify-center items-center pt-4 pb-2 shrink-0 z-40 relative bg-background ${className}`}>
 
-            {/* Left Controls (e.g. Zoom) */}
-            {leftControls && (
-                <div className="absolute left-4 top-4 flex gap-2 items-center">
-                    {leftControls}
-                </div>
-            )}
+            {/* Left Controls (TOC, Search, Bookmarks + optional slots like PDF zoom) */}
+            <div
+                className={`absolute left-4 top-4 flex gap-2 items-center transition-opacity duration-200 ${
+                    isTocOpen || isSearchOpen || isBookmarksOpen
+                        ? 'opacity-100'
+                        : leftControls
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover/header:opacity-100 hover:opacity-100 focus-within:opacity-100'
+                }`}
+            >
+                <TooltipProvider>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={onToggleTOC}
+                                className={`border border-border hover:bg-accent ${isTocOpen ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+                            >
+                                <FiBook size={18} />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent><p>Table of Contents</p></TooltipContent>
+                    </Tooltip>
+                </TooltipProvider>
+
+                {onToggleSearch && (
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={onToggleSearch}
+                                    className={`border border-border hover:bg-accent ${isSearchOpen ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+                                >
+                                    <FiSearch size={18} />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent><p>Find in Book (Ctrl/Cmd+F)</p></TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                )}
+
+                {onToggleBookmarks && (
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={onToggleBookmarks}
+                                    className={`border border-border hover:bg-accent ${
+                                        isBookmarksOpen
+                                            ? 'bg-primary text-primary-foreground'
+                                            : isCurrentBookmarked
+                                            ? 'bg-background text-amber-500 border-amber-500/40'
+                                            : 'bg-background'
+                                    }`}
+                                >
+                                    <FiBookmark size={18} className={isCurrentBookmarked ? 'fill-current' : ''} />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent><p>Bookmarks</p></TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                )}
+
+                {leftControls && (
+                    <div className="flex gap-2 items-center pl-1">
+                        {leftControls}
+                    </div>
+                )}
+            </div>
 
             {/* Center Info */}
             <div
@@ -88,30 +166,14 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                 </div>
             </div>
 
-            {/* Right Controls (revealed on header / top-right hover, focus, or when a panel is open) */}
+            {/* Right Controls (Settings, Chat, Close — revealed on header / top-right hover, focus, or when Chat is open) */}
             <div
                 className={`absolute right-4 top-4 flex gap-2 transition-opacity duration-200 ${
-                    isChatOpen || isTocOpen
+                    isChatOpen
                         ? 'opacity-100'
                         : 'opacity-0 group-hover/header:opacity-100 hover:opacity-100 focus-within:opacity-100'
                 }`}
             >
-                <TooltipProvider>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={onToggleTOC}
-                                className={`border border-border hover:bg-accent ${isTocOpen ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
-                            >
-                                <FiBook size={20} />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent><p>Table of Contents</p></TooltipContent>
-                    </Tooltip>
-                </TooltipProvider>
-
                 {onToggleSettings && (
                     <TooltipProvider>
                         <Tooltip>

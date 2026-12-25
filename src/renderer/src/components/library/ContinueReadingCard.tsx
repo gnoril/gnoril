@@ -1,0 +1,137 @@
+import { useEffect, useState } from 'react';
+import { FiArrowRight, FiBookOpen, FiClock } from 'react-icons/fi';
+import { fetchBookStats, type BookReadingStats } from '@/services/api';
+
+interface ContinueReadingBook {
+    id: string;
+    title: string;
+    author?: string;
+    coverImage?: string;
+    progress?: number;
+}
+
+interface ContinueReadingCardProps {
+    book: ContinueReadingBook | undefined;
+    onOpen: (bookId: string) => void;
+}
+
+function formatTimeLeft(mins: number | null | undefined): string | null {
+    if (mins === null || mins === undefined) return null;
+    if (mins <= 0) return 'Done';
+    if (mins < 60) return `~${mins}m left`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m > 0 ? `~${h}h ${m}m left` : `~${h}h left`;
+}
+
+export function ContinueReadingCard({ book, onOpen }: ContinueReadingCardProps) {
+    const [stats, setStats] = useState<BookReadingStats | null>(null);
+
+    useEffect(() => {
+        if (!book?.id) {
+            setStats(null);
+            return;
+        }
+        let cancelled = false;
+        fetchBookStats(book.id)
+            .then((data) => {
+                if (!cancelled) setStats(data);
+            })
+            .catch(() => {
+                if (!cancelled) setStats(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [book?.id]);
+
+    if (!book) return null;
+
+    const progress = Math.max(0, Math.min(100, stats?.progress_percent ?? book.progress ?? 0));
+    const roundedProgress = Math.round(progress);
+    const timeLeftLabel = formatTimeLeft(stats?.estimated_minutes_left);
+    const snippet = stats?.last_snippet;
+    const chapter = stats?.last_chapter;
+
+    return (
+        <div
+            onClick={() => onOpen(book.id)}
+            className="w-full text-left mb-6 rounded-2xl border border-border bg-muted/10 hover:bg-muted/15 hover:border-foreground/20 transition-all p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-stretch gap-5 sm:gap-6 cursor-pointer group"
+        >
+            {/* Cover */}
+            <div className="w-28 h-40 sm:w-32 sm:h-48 shrink-0 rounded-xl overflow-hidden bg-muted border border-border flex items-center justify-center shadow-sm">
+                {book.coverImage ? (
+                    <img
+                        src={book.coverImage}
+                        alt={book.title}
+                        className="w-full h-full object-cover"
+                    />
+                ) : (
+                    <FiBookOpen className="w-8 h-8 text-muted-foreground/60" />
+                )}
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 min-w-0 w-full flex flex-col justify-between gap-4 py-0.5">
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                            Continue Reading
+                        </div>
+                        <h3 className="text-lg font-semibold text-foreground leading-tight truncate">
+                            {book.title}
+                        </h3>
+                        <p className="text-xs text-muted-foreground truncate">
+                            {book.author || 'Unknown Author'}
+                            {chapter ? ` · ${chapter}` : ''}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onOpen(book.id);
+                        }}
+                        title="Resume reading"
+                        aria-label="Resume reading"
+                        className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                    >
+                        <FiArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                    </button>
+                </div>
+
+                {snippet ? (
+                    <p className="text-[14px] text-foreground/80 italic line-clamp-5 leading-relaxed border-l-2 border-primary/40 pl-3.5">
+                        “{snippet}”
+                    </p>
+                ) : (
+                    <p className="text-xs text-muted-foreground/70 italic">
+                        Open this book to save your reading position and preview your last read passage here.
+                    </p>
+                )}
+
+                {/* Progress bar + remaining time */}
+                <div className="flex items-center gap-3">
+                    <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                        <div
+                            className="h-full rounded-full bg-primary transition-all duration-300"
+                            style={{ width: `${progress}%` }}
+                        />
+                    </div>
+                    <span className="text-xs font-mono font-medium text-foreground/85 shrink-0">
+                        {roundedProgress}%
+                    </span>
+                    {timeLeftLabel && (
+                        <span
+                            className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0"
+                            title={stats?.is_personalized ? 'Based on your reading pace' : 'Estimated at 250 WPM'}
+                        >
+                            <FiClock className="w-3.5 h-3.5" />
+                            {timeLeftLabel}
+                        </span>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

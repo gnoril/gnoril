@@ -10,12 +10,22 @@ import type { Annotation, ActiveAnnotationState } from '@/types/annotation';
 import { SelectionMenu } from './reader/SelectionMenu';
 import { NotePopup } from './reader/NotePopup';
 import { TOCSidebar } from './reader/TOCSidebar';
+import { InBookSearchPopover } from './reader/InBookSearchPopover';
+import { BookmarksPopover } from './reader/BookmarksPopover';
 import type { TOCItem } from '@/types';
 import { ChatSidebar } from './chat/ChatSidebar';
 import { BookInfo, type BookMetadata } from './BookInfo';
 import { LinkConfirmDialog } from './reader/LinkConfirmDialog';
 import { useBookStore } from '@/stores';
-import { fetchSettings, updateSettings } from '@/services/api';
+import {
+    fetchSettings,
+    updateSettings,
+    fetchBookmarks,
+    createBookmark,
+    deleteBookmark,
+    type InBookSearchHit,
+    type BookmarkItem,
+} from '@/services/api';
 import {
     DEFAULT_READING_FONT,
     injectReadingFont,
@@ -73,6 +83,9 @@ export default function EpubReader({
     const [_book, setBook] = useState<Book | null>(null);
     const [rendition, setRendition] = useState<Rendition | null>(null);
     const [showSettings, setShowSettings] = useState(false);
+    const [showSearch, setShowSearch] = useState(false);
+    const [showBookmarks, setShowBookmarks] = useState(false);
+    const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
     const [sidebarWidth, setSidebarWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth * 0.45 : 400);
 
     // Sidebar & Navigation States
@@ -1569,8 +1582,97 @@ export default function EpubReader({
         return () => clearTimeout(timer);
     }, [isChatOpen, rendition, sidebarWidth]);
 
+    const handleSearchSelect = (hit: InBookSearchHit) => {
+        const target = hit.xhtml_path || hit.cfi || '';
+        if (target) {
+            handleNavigate(target, hit.snippet);
+        }
+    };
+
+    useEffect(() => {
+        const onFindKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+                e.preventDefault();
+                setShowSearch((prev) => !prev);
+            }
+        };
+        window.addEventListener('keydown', onFindKey);
+        return () => window.removeEventListener('keydown', onFindKey);
+    }, []);
+
+    useEffect(() => {
+        if (!effectiveBookId) return;
+        let cancelled = false;
+        fetchBookmarks(effectiveBookId)
+            .then((res) => {
+                if (!cancelled) setBookmarks(res.bookmarks || []);
+            })
+            .catch(() => {
+                if (!cancelled) setBookmarks([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [effectiveBookId]);
+
+    const currentBookmarkCfi = currentCfiRef.current || storedProgress?.currentCfi || '';
+    const isCurrentBookmarked = Boolean(
+        currentBookmarkCfi && bookmarks.some((b) => b.cfi === currentBookmarkCfi)
+    );
+
+    const handleAddBookmark = async (label?: string) => {
+        if (!effectiveBookId) return;
+        const cfi = currentCfiRef.current || (rendition?.location as any)?.start?.cfi || storedProgress?.currentCfi || '';
+        if (!cfi) return;
+        try {
+            const created = await createBookmark({
+                book_id: effectiveBookId,
+                cfi,
+                label,
+                chapter_title: chapterTitle,
+                progress_percent: progress,
+            });
+            setBookmarks((prev) =>
+                [...prev, created].sort((a, b) => (a.progress_percent || 0) - (b.progress_percent || 0))
+            );
+        } catch (err) {
+            console.warn('Failed to create bookmark:', err);
+        }
+    };
+
+    const handleDeleteBookmark = async (bookmarkId: string) => {
+        try {
+            await deleteBookmark(bookmarkId);
+            setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+        } catch (err) {
+            console.warn('Failed to delete bookmark:', err);
+        }
+    };
+
+    const handleSelectBookmark = (bm: BookmarkItem) => {
+        if (bm.cfi) {
+            handleNavigate(bm.cfi);
+        }
+        setShowBookmarks(false);
+    };
+
     return (
         <>
+            <InBookSearchPopover
+                bookId={effectiveBookId}
+                isOpen={showSearch}
+                onClose={() => setShowSearch(false)}
+                onSelectResult={handleSearchSelect}
+            />
+            <BookmarksPopover
+                isOpen={showBookmarks}
+                bookmarks={bookmarks}
+                isCurrentBookmarked={isCurrentBookmarked}
+                onClose={() => setShowBookmarks(false)}
+                onAddCurrent={handleAddBookmark}
+                onSelect={handleSelectBookmark}
+                onDelete={handleDeleteBookmark}
+            />
             <ReaderLayout
                 isSidebarOpen={isChatOpen}
                 sidebarWidth={sidebarWidth}
@@ -1586,8 +1688,19 @@ export default function EpubReader({
                         onToggleSettings={() => setShowSettings(!showSettings)}
                         onToggleChat={() => setIsChatOpen(!isChatOpen)}
                         onToggleTOC={() => setIsSidebarOpen(!isSidebarOpen)}
+                        onToggleSearch={() => {
+                            setShowBookmarks(false);
+                            setShowSearch((prev) => !prev);
+                        }}
+                        onToggleBookmarks={() => {
+                            setShowSearch(false);
+                            setShowBookmarks((prev) => !prev);
+                        }}
                         isChatOpen={isChatOpen}
                         isTocOpen={isSidebarOpen}
+                        isSearchOpen={showSearch}
+                        isBookmarksOpen={showBookmarks}
+                        isCurrentBookmarked={isCurrentBookmarked}
                     />
                 }
                 content={
