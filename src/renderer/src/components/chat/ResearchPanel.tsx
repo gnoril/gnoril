@@ -761,7 +761,7 @@ export function ResearchPanel({
 
                     {/* Synthesized Brief with Clickable Inline Citations */}
                     {brief && (
-                        <div className="max-w-6xl mx-auto rounded-xl border border-border bg-muted/15 px-6 py-5 shadow-sm">
+                        <div className="w-full rounded-xl border border-border bg-muted/15 px-6 py-5 shadow-sm">
                             <div className="prose prose-sm dark:prose-invert max-w-none leading-relaxed">
                                 <MarkdownRenderer
                                     content={brief}
