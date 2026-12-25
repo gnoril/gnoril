@@ -33,7 +33,7 @@ export function BookmarksPopover({
 
     return (
         <div
-            className="fixed top-16 right-4 z-50 w-80 max-h-[60vh] flex flex-col rounded-xl border border-border bg-background/95 backdrop-blur-md shadow-2xl overflow-hidden"
+            className="fixed top-16 left-4 z-50 w-80 max-h-[60vh] flex flex-col rounded-xl border border-border bg-background/95 backdrop-blur-md shadow-2xl overflow-hidden"
             onKeyDown={(e) => {
                 if (e.key === 'Escape') onClose();
             }}
