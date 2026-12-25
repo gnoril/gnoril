@@ -216,6 +216,18 @@ export function getDb(): Database.Database {
     );
     CREATE INDEX IF NOT EXISTS idx_bookmarks_book ON bookmarks(book_id);
 
+    CREATE TABLE IF NOT EXISTS chapter_summaries (
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      chapter_name TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      start_chunk_id INTEGER NOT NULL DEFAULT 0,
+      end_chunk_id INTEGER NOT NULL DEFAULT 0,
+      model TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (book_id, chapter_name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chapter_summaries_book ON chapter_summaries(book_id);
+
     INSERT OR IGNORE INTO user_settings (user_id, theme, sidebar_collapsed, reader_config_json, version)
     VALUES ('local-user', 'light', 0, '{}', 1);
   `);
