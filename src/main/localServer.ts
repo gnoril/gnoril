@@ -2,7 +2,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { getDb, getUploadsDir } from './db';
+import { getDb, getUploadsDir, float32ToBuffer } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 import { streamChatAgent } from './agent';
 import { getPassageByProgress, searchLibrary } from './search';
@@ -690,6 +690,14 @@ export async function startLocalServer(): Promise<number> {
             body.rects_json || body.rectsJson || '[]'
           );
           const created = db.prepare(`SELECT * FROM annotations WHERE id = ?`).get(id);
+          const embedText = [body.text || '', body.note || ''].filter(Boolean).join('\n').trim();
+          if (embedText.length >= 4) {
+            void embedQuery(embedText)
+              .then((vec) => {
+                db.prepare(`UPDATE annotations SET embedding = ? WHERE id = ?`).run(float32ToBuffer(vec), id);
+              })
+              .catch(() => {});
+          }
           return sendJson(req, res, 200, created);
         }
       }
@@ -790,6 +798,13 @@ export async function startLocalServer(): Promise<number> {
           ...corsHeaders(req),
         });
 
+        const ac = new AbortController();
+        const onClose = () => {
+          if (!res.writableEnded) ac.abort();
+        };
+        req.on('close', onClose);
+        res.on('close', onClose);
+
         try {
           await streamChatAgent({
             sessionId: body.session_id || '',
@@ -800,21 +815,33 @@ export async function startLocalServer(): Promise<number> {
             userMessageText: body.user_message_text,
             userRefsJson: body.user_refs_json,
             assistantMessageId: body.assistant_message_id,
+            signal: ac.signal,
             onDelta: (delta) => {
-              res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+              if (!res.writableEnded && !ac.signal.aborted) {
+                res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+              }
             },
             onReferences: (refs) => {
-              res.write(`data: ${JSON.stringify({ references: refs })}\n\n`);
+              if (!res.writableEnded && !ac.signal.aborted) {
+                res.write(`data: ${JSON.stringify({ references: refs })}\n\n`);
+              }
             },
           });
         } catch (err: any) {
-          res.write(
-            `data: ${JSON.stringify({ delta: `\n\n_Error: ${err?.message || String(err)}_` })}\n\n`
-          );
+          if (!ac.signal.aborted && err?.name !== 'AbortError' && !res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({ delta: `\n\n_Error: ${err?.message || String(err)}_` })}\n\n`
+            );
+          }
+        } finally {
+          req.off('close', onClose);
+          res.off('close', onClose);
         }
 
-        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-        res.end();
+        if (!res.writableEnded && !ac.signal.aborted) {
+          res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+          res.end();
+        }
         return;
       }
 

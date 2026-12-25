@@ -253,6 +253,7 @@ export async function streamChatAgent(params: {
   userMessageId?: string;
   userMessageText?: string;
   userRefsJson?: string;
+  signal?: AbortSignal;
   assistantMessageId?: string;
   onDelta: (delta: string) => void;
   onReferences: (refs: { id: string; score: number; metadata_json: string }[]) => void;
@@ -370,12 +371,16 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
 
   // Multi-turn tool-calling loop (up to MAX_TOOL_TURNS)
   for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-    const resp = await client.chat.completions.create({
-      model,
-      messages: agentMessages,
-      tools: OPENAI_TOOLS,
-      tool_choice: 'auto',
-    });
+    if (params.signal?.aborted) return;
+    const resp = await client.chat.completions.create(
+      {
+        model,
+        messages: agentMessages,
+        tools: OPENAI_TOOLS,
+        tool_choice: 'auto',
+      },
+      { signal: params.signal }
+    );
 
     const msg = resp.choices?.[0]?.message;
     if (!msg?.tool_calls || msg.tool_calls.length === 0) {
@@ -766,20 +771,27 @@ Answer the user's question thoroughly and grounded strictly in the provided [BOO
     },
   ];
 
-  const stream = await client.chat.completions.create({
-    model,
-    messages: finalMessages,
-    stream: true,
-  });
+  if (params.signal?.aborted) return;
+  const stream = await client.chat.completions.create(
+    {
+      model,
+      messages: finalMessages,
+      stream: true,
+    },
+    { signal: params.signal }
+  );
 
   let fullResponse = '';
   for await (const chunk of stream) {
+    if (params.signal?.aborted) break;
     const delta = chunk.choices?.[0]?.delta?.content;
     if (delta) {
       fullResponse += delta;
       params.onDelta(delta);
     }
   }
+
+  if (params.signal?.aborted) return;
 
   if (references.length > 0) {
     params.onReferences(references);

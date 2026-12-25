@@ -43,6 +43,7 @@ interface PdfReaderProps {
     onCloseSidebar?: () => void;
     onChatSessionChange?: (sessionId: string) => void;
     onProgressChange?: (progress: number) => void;
+    initialJumpCfi?: string | null;
 }
 
 export default function PdfReader({
@@ -57,7 +58,8 @@ export default function PdfReader({
     onOpenHighlights,
     onCloseSidebar,
     onChatSessionChange,
-    onProgressChange
+    onProgressChange,
+    initialJumpCfi
 }: PdfReaderProps) {
     // State initialization
     const [numPages, setNumPages] = useState<number>(0);
@@ -431,6 +433,17 @@ export default function PdfReader({
             onProgressChange?.(progress);
         }
     }, [progress, onProgressChange, hasRestored, currentPage, bookId, scale, updateReadingProgress]);
+    const hasJumpedInitialRef = useRef(false);
+    useEffect(() => {
+        if (!initialJumpCfi || numPages <= 0 || hasJumpedInitialRef.current) return;
+        const page = parseInt(initialJumpCfi, 10);
+        if (!isNaN(page) && page > 0 && page <= numPages) {
+            hasJumpedInitialRef.current = true;
+            setCurrentPage(page);
+            setHasRestored(true);
+        }
+    }, [initialJumpCfi, numPages]);
+
     const handleSearchSelect = (hit: InBookSearchHit) => {
         if (hit.page && hit.page > 0) {
             setCurrentPage(hit.page);
@@ -438,15 +451,58 @@ export default function PdfReader({
     };
 
     useEffect(() => {
+        let lastGTime = 0;
         const onFindKey = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
                 e.preventDefault();
+                setShowBookmarks(false);
                 setShowSearch((prev) => !prev);
+                return;
+            }
+            const target = e.target as HTMLElement | null;
+            if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
+                return;
+            }
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+            if (e.key === '/') {
+                e.preventDefault();
+                setShowBookmarks(false);
+                setShowSearch(true);
+            } else if (e.key === 'h') {
+                setCurrentPage((p) => Math.max(p - 1, 1));
+            } else if (e.key === 'l') {
+                setCurrentPage((p) => Math.min(p + 1, numPages || p));
+            } else if (e.key === 'j') {
+                const scroller = containerRef.current?.querySelector('.overflow-auto');
+                if (scroller) scroller.scrollBy({ top: 180, behavior: 'smooth' });
+            } else if (e.key === 'k') {
+                const scroller = containerRef.current?.querySelector('.overflow-auto');
+                if (scroller) scroller.scrollBy({ top: -180, behavior: 'smooth' });
+            } else if (e.key === 'm') {
+                setShowSearch(false);
+                setShowBookmarks((prev) => !prev);
+            } else if (e.key === 't') {
+                if (sidebarState?.type === 'toc') onCloseSidebar?.();
+                else onOpenToc?.();
+            } else if (e.key === 'c') {
+                if (isChatOpen) onCloseSidebar?.();
+                else onOpenChat?.();
+            } else if (e.key === 'G' && numPages > 0) {
+                setCurrentPage(numPages);
+            } else if (e.key === 'g') {
+                const now = Date.now();
+                if (now - lastGTime < 500) {
+                    setCurrentPage(1);
+                    lastGTime = 0;
+                } else {
+                    lastGTime = now;
+                }
             }
         };
         window.addEventListener('keydown', onFindKey);
         return () => window.removeEventListener('keydown', onFindKey);
-    }, []);
+    }, [numPages, sidebarState?.type, isChatOpen, onCloseSidebar, onOpenToc, onOpenChat]);
 
     useEffect(() => {
         if (!bookId) return;

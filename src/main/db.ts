@@ -230,6 +230,13 @@ export function getDb(): Database.Database {
     db.exec(`ALTER TABLE reading_sessions ADD COLUMN end_progress REAL`);
   }
 
+  // Safe migration for semantic highlight/note embeddings (#74)
+  const annotCols = db.prepare(`PRAGMA table_info(annotations)`).all() as { name: string }[];
+  const annotColNames = new Set(annotCols.map((c) => c.name));
+  if (!annotColNames.has('embedding')) {
+    db.exec(`ALTER TABLE annotations ADD COLUMN embedding BLOB`);
+  }
+
   dbInstance = db;
   return db;
 }
