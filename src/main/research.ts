@@ -30,8 +30,9 @@ export interface ResearchStreamEvent {
     | 'sub_task_done'
     | 'references'
     | 'delta'
+    | 'citation_check'
     | 'done';
-  phase?: 'planning' | 'searching' | 'synthesizing';
+  phase?: 'planning' | 'searching' | 'checking_gaps' | 'synthesizing';
   plan?: string[];
   task_id?: number;
   question?: string;
@@ -39,6 +40,8 @@ export interface ResearchStreamEvent {
   source_indices?: number[];
   references?: ResearchReference[];
   delta?: string;
+  valid_citations?: number;
+  invalid_citations?: number[];
 }
 
 function makeClient(role: 'main' | 'sub_agent') {
@@ -163,6 +166,83 @@ async function runSubAgent(params: {
 }
 
 /**
+ * Gap-checking step: inspects Wave 1 sub-agent findings and returns 0–2 targeted
+ * follow-up queries if an important angle of the research question is still uncovered.
+ */
+async function checkResearchGaps(
+  query: string,
+  findings: ResearchSubTaskResult[],
+  signal?: AbortSignal
+): Promise<string[]> {
+  if (signal?.aborted || findings.length === 0) return [];
+  const { client, model } = makeClient('main');
+  const summary = findings
+    .map((f) => `- Q: ${f.question}\n  A: ${f.finding}`)
+    .join('\n');
+
+  const resp = await client.chat.completions.create(
+    {
+      model,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You check for evidence gaps in a book-library research pass. If the findings already cover the question well, return {"follow_ups": []}. Otherwise return 1 to 2 targeted follow-up search questions to fill the biggest gaps. Respond ONLY with valid JSON.',
+        },
+        {
+          role: 'user',
+          content: `Original Question: ${query}\n\nWave 1 Findings:\n${summary}`,
+        },
+      ],
+      temperature: 0.1,
+    },
+    { signal }
+  );
+
+  const raw = (resp.choices?.[0]?.message?.content || '').trim();
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (Array.isArray(parsed?.follow_ups)) {
+      return parsed.follow_ups
+        .map((q: any) => String(q || '').trim())
+        .filter(Boolean)
+        .slice(0, 2);
+    }
+  } catch {
+    // ignore malformed JSON
+  }
+  return [];
+}
+
+/**
+ * Post-write citation verifier: checks every numeric [n] reference in the brief
+ * against the retrieved source set (1..maxIndex).
+ */
+function verifyBriefCitations(
+  briefText: string,
+  maxIndex: number
+): { valid: number; invalid: number[] } {
+  const seenValid = new Set<number>();
+  const seenInvalid = new Set<number>();
+  const re = /\[(\d+)\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(briefText)) !== null) {
+    const n = Number(m[1]);
+    if (!Number.isFinite(n)) continue;
+    if (n >= 1 && n <= maxIndex) {
+      seenValid.add(n);
+    } else {
+      seenInvalid.add(n);
+    }
+  }
+  return {
+    valid: seenValid.size,
+    invalid: Array.from(seenInvalid).sort((a, b) => a - b),
+  };
+}
+
+/**
  * Full 3-stage local-first Deep Research Mode pipeline:
  * 1. Plan sub-questions (`main` role)
  * 2. Search & synthesize each sub-question in parallel (`sub_agent` role + local hybrid search)
@@ -236,6 +316,43 @@ export async function streamDeepResearch(params: {
 
   if (params.signal?.aborted) return;
 
+  // Stage 2b: Gap-checking follow-up wave (0–2 targeted queries)
+  params.onEvent({ type: 'phase', phase: 'checking_gaps' });
+  const followUps = await checkResearchGaps(params.query, taskResults, params.signal).catch(() => []);
+  if (followUps.length > 0 && !params.signal?.aborted) {
+    const nextBaseId = taskResults.length + 1;
+    const wave2 = await Promise.all(
+      followUps.map(async (question, idx) => {
+        const id = nextBaseId + idx;
+        params.onEvent({ type: 'sub_task_start', task_id: id, question });
+        const { chunks, finding } = await runSubAgent({
+          id,
+          question,
+          bookIds: params.bookIds,
+          signal: params.signal,
+        });
+        const sourceIndices = chunks.map(registerChunk);
+        const result: ResearchSubTaskResult = {
+          id,
+          question,
+          finding,
+          source_indices: sourceIndices,
+        };
+        params.onEvent({
+          type: 'sub_task_done',
+          task_id: id,
+          question,
+          finding,
+          source_indices: sourceIndices,
+        });
+        return result;
+      })
+    );
+    taskResults.push(...wave2);
+  }
+
+  if (params.signal?.aborted) return;
+
   const references = Array.from(refByKey.values()).sort((a, b) => a.index - b.index);
   params.onEvent({ type: 'references', references });
 
@@ -276,15 +393,23 @@ export async function streamDeepResearch(params: {
     { signal: params.signal }
   );
 
+  let fullBrief = '';
   for await (const chunk of stream) {
     if (params.signal?.aborted) break;
     const delta = chunk.choices?.[0]?.delta?.content;
     if (delta) {
+      fullBrief += delta;
       params.onEvent({ type: 'delta', delta });
     }
   }
 
   if (!params.signal?.aborted) {
+    const check = verifyBriefCitations(fullBrief, references.length);
+    params.onEvent({
+      type: 'citation_check',
+      valid_citations: check.valid,
+      invalid_citations: check.invalid,
+    });
     params.onEvent({ type: 'done' });
   }
 }
