@@ -39,6 +39,17 @@ export function ResearchPanel() {
         setRunning(false);
     };
 
+    const resetResearch = () => {
+        stopResearch();
+        setQuery('');
+        setPhase(null);
+        setTasks([]);
+        setBrief('');
+        setRefs([]);
+        setCitationCheck(null);
+        setActiveRefIndex(null);
+    };
+
     const startResearch = async (e?: React.FormEvent) => {
         e?.preventDefault();
         const trimmed = query.trim();
@@ -48,6 +59,7 @@ export function ResearchPanel() {
         const ac = new AbortController();
         abortRef.current = ac;
 
+        const existingBrief = brief;
         setRunning(true);
         setPhase('planning');
         setTasks([]);
@@ -55,12 +67,16 @@ export function ResearchPanel() {
         setRefs([]);
         setCitationCheck(null);
         setActiveRefIndex(null);
+        setQuery('');
 
         try {
             const res = await fetch(`${API_BASE_URL}/research/stream`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ query: trimmed }),
+                body: JSON.stringify({
+                    query: trimmed,
+                    ...(existingBrief ? { previous_brief: existingBrief } : {}),
+                }),
                 signal: ac.signal,
             });
             if (!res.ok || !res.body) {
@@ -218,34 +234,46 @@ export function ResearchPanel() {
                     onSubmit={startResearch}
                     className="p-4 border-t border-border/60 bg-background/80 backdrop-blur-sm"
                 >
-                    <div className="flex items-center gap-2 max-w-4xl mx-auto rounded-xl border border-border bg-muted/20 px-3 py-2 focus-within:border-primary/50 focus-within:bg-background transition-colors">
-                        <input
-                            autoFocus
-                            type="text"
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            placeholder="Ask a deep cross-book research question…"
-                            className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-                        />
-                        {running ? (
+                    <div className="flex items-center gap-2 max-w-4xl mx-auto">
+                        {brief && !running && (
                             <button
                                 type="button"
-                                onClick={stopResearch}
-                                className="p-1.5 rounded-lg bg-destructive/15 text-destructive hover:bg-destructive/25 transition-colors"
-                                title="Stop research"
+                                onClick={resetResearch}
+                                className="shrink-0 px-3 py-2 rounded-xl border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors"
+                                title="Start a fresh research brief"
                             >
-                                <FiSquare className="w-4 h-4" />
-                            </button>
-                        ) : (
-                            <button
-                                type="submit"
-                                disabled={!query.trim()}
-                                className="p-1.5 rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 transition-opacity"
-                                title="Start deep research"
-                            >
-                                <FiSend className="w-4 h-4" />
+                                New
                             </button>
                         )}
+                        <div className="flex-1 flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 focus-within:border-primary/50 focus-within:bg-background transition-colors">
+                            <input
+                                autoFocus
+                                type="text"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                placeholder={brief ? 'Ask a follow-up to refine this brief…' : 'Ask a deep cross-book research question…'}
+                                className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                            />
+                            {running ? (
+                                <button
+                                    type="button"
+                                    onClick={stopResearch}
+                                    className="p-1.5 rounded-lg bg-destructive/15 text-destructive hover:bg-destructive/25 transition-colors"
+                                    title="Stop research"
+                                >
+                                    <FiSquare className="w-4 h-4" />
+                                </button>
+                            ) : (
+                                <button
+                                    type="submit"
+                                    disabled={!query.trim()}
+                                    className="p-1.5 rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 transition-opacity"
+                                    title="Start deep research"
+                                >
+                                    <FiSend className="w-4 h-4" />
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </form>
             </div>

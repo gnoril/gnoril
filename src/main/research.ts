@@ -252,6 +252,7 @@ export async function streamDeepResearch(params: {
   query: string;
   bookIds?: string[];
   bookTitles?: string[];
+  previousBrief?: string;
   signal?: AbortSignal;
   onEvent: (event: ResearchStreamEvent) => void;
 }): Promise<void> {
@@ -259,7 +260,10 @@ export async function streamDeepResearch(params: {
 
   // Stage 1: Planning
   params.onEvent({ type: 'phase', phase: 'planning' });
-  const subQuestions = await planSubQuestions(params.query, params.bookTitles || [], params.signal);
+  const planningQuery = params.previousBrief
+    ? `Follow-up refinement request: ${params.query}\n\nExisting brief context (focus new searches only on what is needed to refine/expand it):\n${params.previousBrief.slice(0, 2000)}`
+    : params.query;
+  const subQuestions = await planSubQuestions(planningQuery, params.bookTitles || [], params.signal);
   if (params.signal?.aborted) return;
   params.onEvent({ type: 'plan', plan: subQuestions });
 
@@ -374,6 +378,9 @@ export async function streamDeepResearch(params: {
     .join('\n\n');
 
   const { client, model } = makeClient('main');
+  const previousBriefBlock = params.previousBrief
+    ? `\n\nExisting Research Brief to refine/expand (keep accurate points and integrate the new findings seamlessly):\n${params.previousBrief.slice(0, 6000)}`
+    : '';
   const stream = await client.chat.completions.create(
     {
       model,
@@ -381,11 +388,11 @@ export async function streamDeepResearch(params: {
         {
           role: 'system',
           content:
-            'You are Gnoril Research Mode. Synthesize a crisp, rigorously grounded research brief strictly from the provided local library sources and sub-agent findings. Use inline numeric citations like [1], [2] matching the provided source numbers. Structure your brief clearly with:\n- **Executive Summary**\n- **Key Findings** (organized clearly by theme or sub-question)\n- **Cross-Book Connections & Tensions**\n- **Open Questions**\nNever invent facts or citations not supported by the provided sources.',
+            'You are Gnoril Research Mode. Synthesize a crisp, rigorously grounded research brief strictly from the provided local library sources and sub-agent findings. If an existing research brief is provided, revise and expand it to incorporate the user\'s follow-up instruction rather than discarding valid findings. Use inline numeric citations like [1], [2] matching the provided source numbers. Structure your brief clearly with:\n- **Executive Summary**\n- **Key Findings** (organized clearly by theme or sub-question)\n- **Cross-Book Connections & Tensions**\n- **Open Questions**\nNever invent facts or citations not supported by the provided sources.',
         },
         {
           role: 'user',
-          content: `Research Question: ${params.query}\n\nSub-agent Findings:\n${findingsContext}\n\nSources:\n${sourceContext}`,
+          content: `Research Question: ${params.query}${previousBriefBlock}\n\nSub-agent Findings:\n${findingsContext}\n\nSources:\n${sourceContext}`,
         },
       ],
       stream: true,
