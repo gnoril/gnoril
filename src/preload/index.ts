@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('gnorilDesktop', {
   cloud: {
     getStatus: (): Promise<{ connected: boolean }> => ipcRenderer.invoke('gnoril:get-cloud-status'),
     signOut: (): Promise<void> => ipcRenderer.invoke('gnoril:cloud-sign-out'),
+    syncNow: (): Promise<{ uploadedBooks: number; uploadedEmbeddings: number; syncedAt: string }> =>
+      ipcRenderer.invoke('gnoril:cloud-sync-now'),
     onAuthChanged: (callback: (state: { connected: boolean }) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, state: { connected: boolean }) => callback(state);
       ipcRenderer.on('gnoril:cloud-auth-changed', listener);
