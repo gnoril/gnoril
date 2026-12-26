@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
+import fs from 'fs';
 import path from 'path';
 import { getDb } from './db';
 import { startLocalServer } from './localServer';
@@ -8,6 +9,63 @@ import { initUpdater } from './updater';
 
 let mainWindow: BrowserWindow | null = null;
 let apiPort = 0;
+
+function getCloudTokenPath(): string {
+  return path.join(app.getPath('userData'), 'cloud-session.bin');
+}
+
+function saveCloudSessionToken(token: string): void {
+  const filePath = getCloudTokenPath();
+  if (safeStorage.isEncryptionAvailable()) {
+    fs.writeFileSync(filePath, safeStorage.encryptString(token));
+  } else {
+    fs.writeFileSync(filePath, Buffer.from(token, 'utf8'));
+  }
+}
+
+function readCloudSessionToken(): string | null {
+  const filePath = getCloudTokenPath();
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    const buf = fs.readFileSync(filePath);
+    return safeStorage.isEncryptionAvailable()
+      ? safeStorage.decryptString(buf)
+      : buf.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+function handleDeepLink(rawUrl: string): void {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'gnoril:') return;
+    if (parsed.hostname === 'auth' && parsed.pathname === '/callback') {
+      const token = parsed.searchParams.get('token');
+      if (token) {
+        saveCloudSessionToken(token);
+        mainWindow?.webContents.send('gnoril:cloud-auth-changed', { connected: true });
+        if (mainWindow) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.focus();
+        }
+      }
+    }
+  } catch {
+    // ignore malformed deep links
+  }
+}
+
+ipcMain.handle('gnoril:get-cloud-status', () => {
+  return { connected: Boolean(readCloudSessionToken()) };
+});
+
+ipcMain.handle('gnoril:cloud-sign-out', () => {
+  const filePath = getCloudTokenPath();
+  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  mainWindow?.webContents.send('gnoril:cloud-auth-changed', { connected: false });
+  return { connected: false };
+});
 
 ipcMain.on('gnoril:get-api-url', (event) => {
   event.returnValue = `http://127.0.0.1:${apiPort}`;
@@ -63,6 +121,22 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
 }
+
+app.setAsDefaultProtocolClient('gnoril');
+
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  handleDeepLink(url);
+});
+
+app.on('second-instance', (_event, argv) => {
+  const deepUrl = argv.find((arg) => arg.startsWith('gnoril://'));
+  if (deepUrl) handleDeepLink(deepUrl);
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
 
 app.whenReady().then(async () => {
   getDb();
