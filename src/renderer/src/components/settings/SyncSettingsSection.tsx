@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, RefreshCw, Smartphone, Trash2, Wifi } from 'lucide-react';
+import QRCode from 'qrcode';
 import {
     fetchLanSyncStatus,
     revokeLanSyncDevice,
@@ -14,6 +15,7 @@ export const SyncSettingsSection: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState<'url' | 'code' | null>(null);
+    const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const loadStatus = async () => {
@@ -32,6 +34,31 @@ export const SyncSettingsSection: React.FC = () => {
     useEffect(() => {
         loadStatus();
     }, []);
+
+    useEffect(() => {
+        const isRunningNow = Boolean(status?.running);
+        if (!isRunningNow || !status?.pairingCode) {
+            setQrDataUrl(null);
+            return;
+        }
+        const endpointNow = status.endpoint || `http://127.0.0.1:${portInput || '43116'}`;
+        const payload = JSON.stringify({
+            url: endpointNow,
+            code: status.pairingCode,
+            serverName: status.serverName,
+        });
+        let cancelled = false;
+        QRCode.toDataURL(payload, { width: 128, margin: 1 })
+            .then((url) => {
+                if (!cancelled) setQrDataUrl(url);
+            })
+            .catch(() => {
+                if (!cancelled) setQrDataUrl(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [status?.running, status?.endpoint, status?.pairingCode, status?.serverName, portInput]);
 
     const handleToggle = async () => {
         if (!status || busy) return;
@@ -211,9 +238,18 @@ export const SyncSettingsSection: React.FC = () => {
                 )}
             </form>
 
-            {/* 6-Digit Pairing Code */}
-            <div className="p-4 rounded-xl border border-border bg-card/50 flex items-center justify-between gap-4">
-                <div>
+            {/* 6-Digit Pairing Code & QR Code */}
+            <div className="p-4 rounded-xl border border-border bg-card/50 flex flex-wrap items-center justify-between gap-4">
+                {isRunning && qrDataUrl && (
+                    <div className="shrink-0 p-1.5 rounded-lg bg-white border border-border">
+                        <img
+                            src={qrDataUrl}
+                            alt="LAN Sync Pairing QR Code"
+                            className="w-24 h-24 block"
+                        />
+                    </div>
+                )}
+                <div className="flex-1 min-w-[180px]">
                     <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider mb-1">
                         One-Time Pairing Code
                     </div>
@@ -221,7 +257,7 @@ export const SyncSettingsSection: React.FC = () => {
                         {isRunning ? formattedCode : '— — —  — — —'}
                     </div>
                     <p className="text-[11px] text-muted-foreground mt-1">
-                        Enter the Desktop Address and this 6-digit code in Gnoril Mobile → Settings → Local Wi-Fi Sync.
+                        Scan the QR code or enter the Desktop Address and 6-digit code in Gnoril Mobile → Settings → Local Wi-Fi Sync.
                     </p>
                 </div>
                 <div className="flex flex-col gap-1.5 shrink-0">
