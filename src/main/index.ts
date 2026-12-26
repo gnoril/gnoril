@@ -122,6 +122,11 @@ function createWindow() {
   }
 }
 
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
 app.setAsDefaultProtocolClient('gnoril');
 
 app.on('open-url', (event, url) => {
@@ -139,6 +144,8 @@ app.on('second-instance', (_event, argv) => {
 });
 
 app.whenReady().then(async () => {
+  const launchDeepUrl = process.argv.find((arg) => arg.startsWith('gnoril://'));
+  if (launchDeepUrl) setTimeout(() => handleDeepLink(launchDeepUrl), 1500);
   getDb();
   apiPort = await startLocalServer();
   console.log(`[Gnoril] Local SQLite + AI backend listening on http://127.0.0.1:${apiPort}`);
