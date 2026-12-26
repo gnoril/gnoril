@@ -94,7 +94,7 @@ jobs:
 
       - name: Bump release version
         run: |
-          sed -i -E 's|(RELEASE_VERSION = ")v[0-9][^"]*(")|\1${{ github.ref_name }}\2|' src/lib/downloads.ts
+          sed -i -E 's|^(export const RELEASE_VERSION = ")v[0-9][^"]*(")|\1${{ github.ref_name }}\2|' src/lib/downloads.ts
           grep RELEASE_VERSION src/lib/downloads.ts
 
       - name: Commit and push
