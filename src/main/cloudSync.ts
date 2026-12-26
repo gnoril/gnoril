@@ -295,6 +295,115 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
     throw new Error(`Cloud state sync failed (${stateRes.status})`);
   }
 
+  // 4. Pull remote state (two-way merge into local SQLite)
+  try {
+    const pullRes = await fetch(`${CLOUD_API_URL}/v1/sync/state`, { headers });
+    if (pullRes.ok) {
+      const remote = (await pullRes.json()) as {
+        books?: {
+          content_hash: string;
+          title: string;
+          author: string;
+          file_type: string;
+          progress_percent: number;
+          last_opened_at: string;
+        }[];
+        annotations?: {
+          id: string;
+          book_hash: string;
+          chapter_title: string;
+          text: string;
+          note: string;
+          color: string;
+          created_at: string;
+        }[];
+        bookmarks?: {
+          id: string;
+          book_hash: string;
+          label: string;
+          chapter_title: string;
+          progress_percent: number;
+          created_at: string;
+        }[];
+        reading_sessions?: {
+          id: string;
+          book_hash: string;
+          duration_seconds: number;
+          day: string;
+          created_at: string;
+        }[];
+      };
+
+      const localIdByHash = new Map<string, string>();
+      for (const [id, h] of hashByLocalId.entries()) {
+        localIdByHash.set(h, id);
+      }
+
+      const dataDir = path.join(app.getPath('userData'), 'gnoril-data');
+      const uploadsDir = path.join(dataDir, 'uploads');
+      if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+      for (const rb of remote.books || []) {
+        if (!rb.content_hash || localIdByHash.has(rb.content_hash)) continue;
+        const dlRes = await fetch(`${CLOUD_API_URL}/v1/books/download-url`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ content_hash: rb.content_hash, file_type: rb.file_type || 'epub' }),
+        });
+        if (!dlRes.ok) continue;
+        const { download_url } = (await dlRes.json()) as { download_url: string };
+        const fileRes = await fetch(download_url);
+        if (!fileRes.ok) continue;
+        const ext = rb.file_type === 'pdf' ? 'pdf' : 'epub';
+        const safeName = `${rb.content_hash}.${ext}`;
+        fs.writeFileSync(path.join(uploadsDir, safeName), Buffer.from(await fileRes.arrayBuffer()));
+        const newBookId = crypto.randomUUID();
+        db.prepare(
+          `INSERT INTO books (id, title, author, file_url, file_type, content_hash, last_opened_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          newBookId,
+          rb.title || 'Untitled',
+          rb.author || '',
+          `/uploads/${safeName}`,
+          ext,
+          rb.content_hash,
+          rb.last_opened_at || new Date().toISOString()
+        );
+        localIdByHash.set(rb.content_hash, newBookId);
+      }
+
+      for (const ann of remote.annotations || []) {
+        const bookId = localIdByHash.get(ann.book_hash);
+        if (!bookId || !ann.id) continue;
+        db.prepare(
+          `INSERT OR IGNORE INTO annotations (id, book_id, chapter_title, text, note, color, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(ann.id, bookId, ann.chapter_title || '', ann.text || '', ann.note || '', ann.color || 'yellow', ann.created_at || new Date().toISOString());
+      }
+
+      for (const bm of remote.bookmarks || []) {
+        const bookId = localIdByHash.get(bm.book_hash);
+        if (!bookId || !bm.id) continue;
+        db.prepare(
+          `INSERT OR IGNORE INTO bookmarks (id, book_id, label, chapter_title, progress_percent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(bm.id, bookId, bm.label || '', bm.chapter_title || '', bm.progress_percent ?? 0, bm.created_at || new Date().toISOString());
+      }
+
+      for (const rs of remote.reading_sessions || []) {
+        const bookId = localIdByHash.get(rs.book_hash);
+        if (!bookId || !rs.id) continue;
+        db.prepare(
+          `INSERT OR IGNORE INTO reading_sessions (id, book_id, started_at, duration_seconds, day)
+           VALUES (?, ?, ?, ?, ?)`
+        ).run(rs.id, bookId, rs.created_at || new Date().toISOString(), rs.duration_seconds ?? 0, rs.day || '');
+      }
+    }
+  } catch (err) {
+    console.error('[CloudSync] Pull merge failed:', err);
+  }
+
   return {
     uploadedBooks,
     uploadedEmbeddings,
