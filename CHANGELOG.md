@@ -2,6 +2,14 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.3] - 2026-12-26
+
+### Added
+- **Sync Tombstones & Canonical Embeddings**: added `sync_tombstones` table with deletion propagation on `DELETE` endpoints (annotations, bookmarks, collections, and books), `updated_at` LWW note/color merges, and canonical `chapter_name` & `text` returned on `GET /sync/books/:hash/embeddings` (#156, #158, #160, #162) — @thlurte
+
+### Performance
+- **Streamed LAN Uploads**: `POST /sync/books/upload` now streams directly to disk with incremental SHA-256 hashing and a 250 MB cap (#159, #162) — @thlurte
+
 ## [0.4.2] - 2026-12-26
 
 ### Added
