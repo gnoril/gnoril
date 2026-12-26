@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.10] - 2026-12-26
+
+### Added
+- **Gnoril Cloud Sync Client**: added **Sync now** button in Settings to upload books, per-book chunk embeddings, reading progress, annotations, and collections to Gnoril Cloud (#186) — @thlurte
+
 ## [0.4.9] - 2026-12-26
 
 ### Fixed
