@@ -442,6 +442,13 @@ export async function startLocalServer(): Promise<number> {
         }
 
         if (!sub && req.method === 'DELETE') {
+          const bookRow = db.prepare(`SELECT content_hash FROM books WHERE id = ?`).get(bookId) as { content_hash?: string } | undefined;
+          if (bookRow?.content_hash) {
+            db.prepare(
+              `INSERT INTO sync_tombstones (entity_type, entity_id, deleted_at) VALUES ('book', ?, datetime('now'))
+               ON CONFLICT(entity_type, entity_id) DO UPDATE SET deleted_at = excluded.deleted_at`
+            ).run(bookRow.content_hash);
+          }
           db.prepare(`DELETE FROM chunks_fts WHERE book_id = ?`).run(bookId);
           db.prepare(`DELETE FROM books WHERE id = ?`).run(bookId);
           res.writeHead(204, corsHeaders(req));
@@ -699,6 +706,10 @@ export async function startLocalServer(): Promise<number> {
       const bmMatch = pathname.match(/^\/bookmarks\/([^/]+)$/);
       if (bmMatch && req.method === 'DELETE') {
         const id = decodeURIComponent(bmMatch[1]);
+        db.prepare(
+          `INSERT INTO sync_tombstones (entity_type, entity_id, deleted_at) VALUES ('bookmark', ?, datetime('now'))
+           ON CONFLICT(entity_type, entity_id) DO UPDATE SET deleted_at = excluded.deleted_at`
+        ).run(id);
         db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(id);
         res.writeHead(204, corsHeaders(req));
         res.end();
@@ -746,7 +757,12 @@ export async function startLocalServer(): Promise<number> {
       }
       const annDeleteMatch = pathname.match(/^\/annotations\/([^/]+)$/);
       if (annDeleteMatch && req.method === 'DELETE') {
-        db.prepare(`DELETE FROM annotations WHERE id = ?`).run(decodeURIComponent(annDeleteMatch[1]));
+        const annId = decodeURIComponent(annDeleteMatch[1]);
+        db.prepare(
+          `INSERT INTO sync_tombstones (entity_type, entity_id, deleted_at) VALUES ('annotation', ?, datetime('now'))
+           ON CONFLICT(entity_type, entity_id) DO UPDATE SET deleted_at = excluded.deleted_at`
+        ).run(annId);
+        db.prepare(`DELETE FROM annotations WHERE id = ?`).run(annId);
         res.writeHead(204, corsHeaders(req));
         res.end();
         return;
@@ -1191,6 +1207,10 @@ export async function startLocalServer(): Promise<number> {
         if (!isBooks && req.method === 'DELETE') {
           const result = db.prepare(`DELETE FROM collections WHERE id = ?`).run(colId);
           if (result.changes === 0) return sendJson(req, res, 404, { error: 'Collection not found' });
+          db.prepare(
+            `INSERT INTO sync_tombstones (entity_type, entity_id, deleted_at) VALUES ('collection', ?, datetime('now'))
+             ON CONFLICT(entity_type, entity_id) DO UPDATE SET deleted_at = excluded.deleted_at`
+          ).run(colId);
           res.writeHead(204, corsHeaders(req));
           res.end();
           return;
