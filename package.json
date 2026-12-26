@@ -147,7 +147,15 @@
       "target": [
         "nsis"
       ]
-    }
+    },
+    "protocols": [
+      {
+        "name": "Gnoril",
+        "schemes": [
+          "gnoril"
+        ]
+      }
+    ]
   },
   "allowScripts": {
     "better-sqlite3@11.10.0": true,
