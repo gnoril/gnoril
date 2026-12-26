@@ -1,0 +1,224 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import { getDb } from './db';
+
+const CLOUD_API_URL = 'https://api.gnoril.com';
+
+export interface CloudSyncSummary {
+  uploadedBooks: number;
+  uploadedEmbeddings: number;
+  syncedAt: string;
+}
+
+function sha256File(filePath: string): string {
+  const hash = crypto.createHash('sha256');
+  const data = fs.readFileSync(filePath);
+  hash.update(data);
+  return hash.digest('hex');
+}
+
+function resolveBookPath(fileUrl: string): string | null {
+  if (!fileUrl) return null;
+  if (fileUrl.startsWith('file://')) {
+    try {
+      return decodeURIComponent(new URL(fileUrl).pathname);
+    } catch {
+      return fileUrl.replace(/^file:\/\//, '');
+    }
+  }
+  return fs.existsSync(fileUrl) ? fileUrl : null;
+}
+
+export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSummary> {
+  if (!token) {
+    throw new Error('Sign in with Gnoril Cloud first.');
+  }
+
+  const headers: Record<string, string> = {
+    'X-Session-Token': token,
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Fetch remote manifest
+  const manifestRes = await fetch(`${CLOUD_API_URL}/v1/sync/manifest`, { headers });
+  if (!manifestRes.ok) {
+    throw new Error(`Cloud manifest failed (${manifestRes.status})`);
+  }
+  const manifestData = (await manifestRes.json()) as {
+    books?: { content_hash: string }[];
+  };
+  const remoteHashes = new Set((manifestData.books || []).map((b) => b.content_hash));
+
+  const db = getDb();
+  const localBooks = db
+    .prepare(
+      `SELECT id, title, author, file_url, file_type, content_hash FROM books`
+    )
+    .all() as {
+    id: string;
+    title: string;
+    author: string;
+    file_url: string;
+    file_type: string;
+    content_hash: string | null;
+  }[];
+
+  const hashByLocalId = new Map<string, string>();
+  let uploadedBooks = 0;
+  let uploadedEmbeddings = 0;
+
+  // 2. Upload missing books and their chunk embeddings via S3 presigned URLs
+  for (const book of localBooks) {
+    const filePath = resolveBookPath(book.file_url);
+    let hash = (book.content_hash || '').trim();
+    if (!hash && filePath && fs.existsSync(filePath)) {
+      try {
+        hash = sha256File(filePath);
+      } catch {
+        continue;
+      }
+    }
+    if (!hash) continue;
+    hashByLocalId.set(book.id, hash);
+
+    if (!remoteHashes.has(hash) && filePath && fs.existsSync(filePath)) {
+      const presignRes = await fetch(`${CLOUD_API_URL}/v1/books/upload-url`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ content_hash: hash, file_type: book.file_type || 'epub' }),
+      });
+      if (presignRes.ok) {
+        const { upload_url } = (await presignRes.json()) as { upload_url: string };
+        const buf = fs.readFileSync(filePath);
+        const putRes = await fetch(upload_url, {
+          method: 'PUT',
+          headers: { 'Content-Type': book.file_type === 'pdf' ? 'application/pdf' : 'application/epub+zip' },
+          body: buf,
+        });
+        if (putRes.ok) {
+          uploadedBooks += 1;
+        }
+      }
+    }
+
+    // Export and upload per-book chunk embeddings so other devices don't have to re-index
+    const embeddedChunks = db
+      .prepare(
+        `SELECT chunk_id, chapter_name, text, coordinates_json, embedding
+         FROM chunks WHERE book_id = ? AND embedding IS NOT NULL ORDER BY chunk_id ASC`
+      )
+      .all(book.id) as {
+      chunk_id: number;
+      chapter_name: string;
+      text: string;
+      coordinates_json: string;
+      embedding: Buffer;
+    }[];
+
+    if (embeddedChunks.length > 0) {
+      const embPresignRes = await fetch(`${CLOUD_API_URL}/v1/books/upload-url`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ content_hash: hash, file_type: 'embeddings' }),
+      });
+      if (embPresignRes.ok) {
+        const { upload_url } = (await embPresignRes.json()) as { upload_url: string };
+        const payload = JSON.stringify({
+          content_hash: hash,
+          model: 'Xenova/jina-embeddings-v2-small-en',
+          chunks: embeddedChunks.map((c) => ({
+            chunk_id: c.chunk_id,
+            chapter_name: c.chapter_name,
+            text: c.text,
+            coordinates_json: c.coordinates_json,
+            embedding_b64: c.embedding.toString('base64'),
+          })),
+        });
+        const putEmbRes = await fetch(upload_url, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+        if (putEmbRes.ok) {
+          uploadedEmbeddings += 1;
+        }
+      }
+    }
+  }
+
+  // 3. Push state (progress, annotations, collections)
+  const progressRows = db
+    .prepare(`SELECT book_id, progress_percent, last_read_at FROM reading_progress`)
+    .all() as { book_id: string; progress_percent: number; last_read_at: string }[];
+
+  const progress = progressRows
+    .filter((p) => hashByLocalId.has(p.book_id))
+    .map((p) => ({
+      book_hash: hashByLocalId.get(p.book_id)!,
+      progress_percent: p.progress_percent,
+      last_opened_at: p.last_read_at,
+    }));
+
+  const annotationRows = db
+    .prepare(`SELECT id, book_id, chapter_title, text, note, color, created_at FROM annotations`)
+    .all() as {
+    id: string;
+    book_id: string;
+    chapter_title: string;
+    text: string;
+    note: string;
+    color: string;
+    created_at: string;
+  }[];
+
+  const annotations = annotationRows
+    .filter((a) => hashByLocalId.has(a.book_id))
+    .map((a) => ({
+      id: a.id,
+      book_hash: hashByLocalId.get(a.book_id)!,
+      chapter_title: a.chapter_title,
+      text: a.text,
+      note: a.note,
+      color: a.color,
+      created_at: a.created_at,
+    }));
+
+  const collectionRows = db
+    .prepare(`SELECT id, name, created_at FROM collections`)
+    .all() as { id: string; name: string; created_at: string }[];
+
+  const colBookRows = db
+    .prepare(`SELECT collection_id, book_id FROM collection_books`)
+    .all() as { collection_id: string; book_id: string }[];
+
+  const collections = collectionRows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    book_hashes: colBookRows
+      .filter((cb) => cb.collection_id === c.id && hashByLocalId.has(cb.book_id))
+      .map((cb) => hashByLocalId.get(cb.book_id)!),
+    created_at: c.created_at,
+  }));
+
+  const stateRes = await fetch(`${CLOUD_API_URL}/v1/sync/state`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      progress,
+      annotations,
+      bookmarks: [],
+      collections,
+      reading_sessions: [],
+      tombstones: [],
+    }),
+  });
+  if (!stateRes.ok) {
+    throw new Error(`Cloud state sync failed (${stateRes.status})`);
+  }
+
+  return {
+    uploadedBooks,
+    uploadedEmbeddings,
+    syncedAt: new Date().toISOString(),
+  };
+}

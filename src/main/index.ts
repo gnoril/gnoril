@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
+import { syncWithGnorilCloud } from './cloudSync';
 import fs from 'fs';
 import path from 'path';
 import { getDb } from './db';
@@ -65,6 +66,14 @@ ipcMain.handle('gnoril:cloud-sign-out', () => {
   if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
   mainWindow?.webContents.send('gnoril:cloud-auth-changed', { connected: false });
   return { connected: false };
+});
+
+ipcMain.handle('gnoril:cloud-sync-now', async () => {
+  const token = readCloudSessionToken();
+  if (!token) {
+    throw new Error('Sign in with Gnoril Cloud first.');
+  }
+  return await syncWithGnorilCloud(token);
 });
 
 ipcMain.on('gnoril:get-api-url', (event) => {
