@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, RefreshCw, Smartphone, Trash2, Wifi } from 'lucide-react';
+import { Check, Cloud, Copy, ExternalLink, RefreshCw, Smartphone, Trash2, Wifi } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
     fetchLanSyncStatus,
@@ -331,6 +331,29 @@ export const SyncSettingsSection: React.FC = () => {
                         ))}
                     </div>
                 )}
+            </div>
+            {/* Gnoril Cloud Sync (optional, disabled by default) */}
+            <div className="pt-4 border-t border-border flex items-start justify-between gap-4">
+                <div>
+                    <div className="flex items-center gap-2 mb-1">
+                        <Cloud className="w-4 h-4 text-primary" />
+                        <h3 className="font-medium text-sm">Gnoril Cloud Sync</h3>
+                        <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full border bg-muted text-muted-foreground border-border">
+                            Off
+                        </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                        Optional cloud sync across Desktop and Mobile via app.gnoril.com (Cloud Free: up to 10 books). Disabled by default.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => window.open('https://app.gnoril.com/login?client=desktop', '_blank', 'noopener,noreferrer')}
+                    className="shrink-0 px-3 py-1.5 rounded-md text-xs font-medium transition-colors border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 inline-flex items-center gap-1.5"
+                >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Sign in with Gnoril Cloud
+                </button>
             </div>
         </div>
     );
