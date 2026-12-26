@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.12] - 2026-12-26
+
+### Added
+- **Full Cloud Sync**: syncs `books` metadata, `bookmarks`, and `reading_sessions` alongside EPUB/PDF files, chunk embeddings, progress, annotations, and collections (#192) — @thlurte
+
 ## [0.4.11] - 2026-12-26
 
 ### Fixed
