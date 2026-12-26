@@ -62,6 +62,7 @@ export interface SyncStatePayload {
     note: string;
     color: string;
     created_at: string;
+    updated_at?: string;
   }[];
   bookmarks?: {
     id: string;
@@ -83,6 +84,11 @@ export interface SyncStatePayload {
     duration_seconds: number;
     day: string;
     created_at: string;
+  }[];
+  tombstones?: {
+    entity_type: string;
+    entity_id: string;
+    deleted_at: string;
   }[];
 }
 
@@ -330,7 +336,7 @@ function buildCanonicalState(hashById: Map<string, string>): Required<SyncStateP
     .filter(Boolean) as Required<SyncStatePayload>['progress'];
 
   const annRows = db
-    .prepare(`SELECT id, book_id, chapter_title, text, note, color, created_at FROM annotations`)
+    .prepare(`SELECT id, book_id, chapter_title, text, note, color, created_at, updated_at FROM annotations`)
     .all() as any[];
   const annotations = annRows
     .map((r) => {
@@ -344,6 +350,7 @@ function buildCanonicalState(hashById: Map<string, string>): Required<SyncStateP
         note: r.note || '',
         color: r.color || 'rgba(255, 220, 120, 0.55)',
         created_at: r.created_at || new Date().toISOString(),
+        updated_at: r.updated_at || r.created_at || new Date().toISOString(),
       };
     })
     .filter(Boolean) as Required<SyncStatePayload>['annotations'];
@@ -403,13 +410,42 @@ function buildCanonicalState(hashById: Map<string, string>): Required<SyncStateP
     })
     .filter(Boolean) as Required<SyncStatePayload>['reading_sessions'];
 
-  return { progress, annotations, bookmarks, collections, reading_sessions };
+  const tombstones = db
+    .prepare(`SELECT entity_type, entity_id, deleted_at FROM sync_tombstones ORDER BY deleted_at DESC LIMIT 1000`)
+    .all() as Required<SyncStatePayload>['tombstones'];
+
+  return { progress, annotations, bookmarks, collections, reading_sessions, tombstones };
 }
 
 function mergeIncomingState(payload: SyncStatePayload, byHash: Map<string, { id: string }>): void {
   const db = getDb();
 
   db.transaction(() => {
+    // 0. Apply incoming tombstones (deletions propagate cleanly)
+    for (const t of payload.tombstones || []) {
+      if (!t.entity_type || !t.entity_id) continue;
+      db.prepare(
+        `INSERT INTO sync_tombstones (entity_type, entity_id, deleted_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(entity_type, entity_id) DO UPDATE SET
+           deleted_at = CASE WHEN excluded.deleted_at > sync_tombstones.deleted_at THEN excluded.deleted_at ELSE sync_tombstones.deleted_at END`
+      ).run(t.entity_type, t.entity_id, t.deleted_at || new Date().toISOString());
+
+      if (t.entity_type === 'annotation') {
+        db.prepare(`DELETE FROM annotations WHERE id = ?`).run(t.entity_id);
+      } else if (t.entity_type === 'bookmark') {
+        db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(t.entity_id);
+      } else if (t.entity_type === 'collection') {
+        db.prepare(`DELETE FROM collections WHERE id = ?`).run(t.entity_id);
+      }
+    }
+
+    const tombstoneRows = db.prepare(`SELECT entity_type, entity_id FROM sync_tombstones`).all() as {
+      entity_type: string;
+      entity_id: string;
+    }[];
+    const deletedSet = new Set(tombstoneRows.map((r) => `${r.entity_type}:${r.entity_id}`));
+
     // 1. Progress (Last-Write-Wins by timestamp)
     for (const p of payload.progress || []) {
       const book = byHash.get(p.book_hash);
@@ -440,14 +476,25 @@ function mergeIncomingState(payload: SyncStatePayload, byHash: Map<string, { id:
       }
     }
 
-    // 2. Annotations (union by ID + dedupe by exact text per book)
+    // 2. Annotations (union by ID + LWW note/color updates + tombstone-aware)
     for (const a of payload.annotations || []) {
       const book = byHash.get(a.book_hash);
       if (!book || !a.text?.trim()) continue;
+      if (deletedSet.has(`annotation:${a.id}`)) continue;
       const dup = db
-        .prepare(`SELECT id FROM annotations WHERE id = ? OR (book_id = ? AND text = ?) LIMIT 1`)
-        .get(a.id, book.id, a.text) as { id: string } | undefined;
-      if (dup) continue;
+        .prepare(`SELECT id, updated_at, created_at FROM annotations WHERE id = ? OR (book_id = ? AND text = ?) LIMIT 1`)
+        .get(a.id, book.id, a.text) as { id: string; updated_at?: string; created_at?: string } | undefined;
+      if (dup) {
+        const incomingTs = toTimestampMs(a.updated_at || a.created_at);
+        const localTs = toTimestampMs(dup.updated_at || dup.created_at);
+        if (incomingTs > localTs) {
+          db.prepare(
+            `UPDATE annotations SET note = ?, color = ?, updated_at = ? WHERE id = ?`
+          ).run(a.note || '', a.color || 'rgba(255, 220, 120, 0.55)', a.updated_at || new Date().toISOString(), dup.id);
+        }
+        continue;
+      }
+      const ts = a.created_at || new Date().toISOString();
       db.prepare(
         `INSERT INTO annotations (id, book_id, user_id, cfi_range, type, style, color, text, note, chapter_title, rects_json, created_at, updated_at)
          VALUES (?, ?, 'local-user', '', 'highlight', 'highlight', ?, ?, ?, ?, '[]', ?, ?)`
@@ -458,15 +505,15 @@ function mergeIncomingState(payload: SyncStatePayload, byHash: Map<string, { id:
         a.text,
         a.note || '',
         a.chapter_title || '',
-        a.created_at || new Date().toISOString(),
-        a.created_at || new Date().toISOString()
+        ts,
+        a.updated_at || ts
       );
     }
 
-    // 3. Bookmarks (union by ID)
+    // 3. Bookmarks (union by ID, tombstone-aware)
     for (const bm of payload.bookmarks || []) {
       const book = byHash.get(bm.book_hash);
-      if (!book) continue;
+      if (!book || deletedSet.has(`bookmark:${bm.id}`)) continue;
       db.prepare(
         `INSERT OR IGNORE INTO bookmarks (id, book_id, user_id, cfi, label, chapter_title, progress_percent, created_at)
          VALUES (?, ?, 'local-user', '', ?, ?, ?, ?)`
@@ -480,9 +527,9 @@ function mergeIncomingState(payload: SyncStatePayload, byHash: Map<string, { id:
       );
     }
 
-    // 4. Collections (union by ID or case-insensitive name)
+    // 4. Collections (union by ID or case-insensitive name, tombstone-aware)
     for (const col of payload.collections || []) {
-      if (!col.name?.trim()) continue;
+      if (!col.name?.trim() || deletedSet.has(`collection:${col.id}`)) continue;
       const existing = db
         .prepare(`SELECT id FROM collections WHERE id = ? OR lower(name) = lower(?) LIMIT 1`)
         .get(col.id, col.name.trim()) as { id: string } | undefined;
@@ -674,6 +721,30 @@ async function handleSyncRequest(req: http.IncomingMessage, res: http.ServerResp
       res.writeHead(200, { 'Content-Type': mime, 'Access-Control-Allow-Origin': '*' });
       fs.createReadStream(target.coverPath).pipe(res);
       return;
+    }
+
+    // 5b. Download pre-computed jina-embeddings-v2-small-en vectors by content_hash
+    const embMatch = pathname.match(/^\/sync\/books\/([a-f0-9]{64})\/embeddings$/i);
+    if (req.method === 'GET' && embMatch) {
+      const { byHash } = getAllSyncedBooks();
+      const target = byHash.get(embMatch[1].toLowerCase());
+      if (!target) {
+        return sendJson(res, 404, { error: 'Book not found' });
+      }
+      const rows = getDb()
+        .prepare(
+          `SELECT chunk_id, embedding FROM chunks WHERE book_id = ? AND embedding IS NOT NULL ORDER BY chunk_id ASC`
+        )
+        .all(target.id) as { chunk_id: number; embedding: Buffer }[];
+      return sendJson(res, 200, {
+        model: 'Xenova/jina-embeddings-v2-small-en',
+        dim: 512,
+        count: rows.length,
+        embeddings: rows.map((r) => ({
+          chunk_id: r.chunk_id,
+          b64: r.embedding.toString('base64'),
+        })),
+      });
     }
 
     // 6. Upload a book missing on Desktop
