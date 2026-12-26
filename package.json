@@ -1,6 +1,6 @@
 {
   "name": "gnoril",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "Open knowledge harness for reading and cited research.",
   "author": "Gnoril <hello@gnoril.com>",
   "homepage": "https://gnoril.com",
@@ -147,7 +147,15 @@
       "target": [
         "nsis"
       ]
-    }
+    },
+    "protocols": [
+      {
+        "name": "Gnoril",
+        "schemes": [
+          "gnoril"
+        ]
+      }
+    ]
   },
   "allowScripts": {
     "better-sqlite3@11.10.0": true,
