@@ -18,6 +18,8 @@ export const SyncSettingsSection: React.FC = () => {
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [cloudConnected, setCloudConnected] = useState(false);
+    const [cloudSyncing, setCloudSyncing] = useState(false);
+    const [cloudSyncMsg, setCloudSyncMsg] = useState<string | null>(null);
 
     useEffect(() => {
         const cloud = (window as any).gnorilDesktop?.cloud;
@@ -353,15 +355,42 @@ export const SyncSettingsSection: React.FC = () => {
                     <p className="text-xs text-muted-foreground">
                         Sync across your devices.
                     </p>
+                    {cloudSyncMsg && (
+                        <p className="text-[11px] text-muted-foreground mt-1">{cloudSyncMsg}</p>
+                    )}
                 </div>
                 {cloudConnected ? (
-                    <button
-                        type="button"
-                        onClick={() => void (window as any).gnorilDesktop?.cloud?.signOut()}
-                        className="shrink-0 px-3 py-1.5 rounded-md text-xs font-medium transition-colors border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-                    >
-                        Sign out
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            disabled={cloudSyncing}
+                            onClick={async () => {
+                                setCloudSyncing(true);
+                                setCloudSyncMsg(null);
+                                try {
+                                    const res = await (window as any).gnorilDesktop?.cloud?.syncNow();
+                                    setCloudSyncMsg(
+                                        `Synced (${res?.uploadedBooks ?? 0} books, ${res?.uploadedEmbeddings ?? 0} embeddings)`
+                                    );
+                                } catch (err) {
+                                    setCloudSyncMsg(err instanceof Error ? err.message : 'Sync failed');
+                                } finally {
+                                    setCloudSyncing(false);
+                                }
+                            }}
+                            className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors border border-border bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-60 inline-flex items-center gap-1.5"
+                        >
+                            <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                            {cloudSyncing ? 'Syncing…' : 'Sync now'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => void (window as any).gnorilDesktop?.cloud?.signOut()}
+                            className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                        >
+                            Sign out
+                        </button>
+                    </div>
                 ) : (
                     <button
                         type="button"
