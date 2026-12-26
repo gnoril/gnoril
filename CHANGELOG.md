@@ -2,6 +2,12 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.8] - 2026-12-26
+
+### Fixed
+- **Cloud Sign-In Handoff**: registered the `gnoril://` URL scheme in Linux/macOS/Windows installers and switched to signed device tokens issued by the cloud API, so signing in at app.gnoril.com now connects the desktop app (#180) — @thlurte
+- **Release CI**: site version bump no longer overwrites the mobile download version (#179) — @thlurte
+
 ## [0.4.7] - 2026-12-26
 
 ### Fixed
