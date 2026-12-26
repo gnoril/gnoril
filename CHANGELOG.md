@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.7] - 2026-12-26
+
+### Fixed
+- **Cloud Sign-In State**: Settings now shows `On`/`Off` for Gnoril Cloud Sync, with Sign in / Sign out, and minimal copy (#176) — @thlurte
+
 ## [0.4.6] - 2026-12-26
 
 ### Added

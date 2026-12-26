@@ -14,6 +14,17 @@ contextBridge.exposeInMainWorld('gnorilDesktop', {
       return '';
     }
   },
+  cloud: {
+    getStatus: (): Promise<{ connected: boolean }> => ipcRenderer.invoke('gnoril:get-cloud-status'),
+    signOut: (): Promise<void> => ipcRenderer.invoke('gnoril:cloud-sign-out'),
+    onAuthChanged: (callback: (state: { connected: boolean }) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: { connected: boolean }) => callback(state);
+      ipcRenderer.on('gnoril:cloud-auth-changed', listener);
+      return () => {
+        ipcRenderer.removeListener('gnoril:cloud-auth-changed', listener);
+      };
+    },
+  },
   updater: {
     getState: () => ipcRenderer.invoke('gnoril:updater-get-state'),
     setAutoUpdate: (enabled: boolean) => ipcRenderer.invoke('gnoril:updater-set-auto', enabled),
