@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.9] - 2026-12-26
+
+### Fixed
+- **Single Instance**: opening a `gnoril://` sign-in link no longer spawns a second window; the running app receives the token and shows Gnoril Cloud Sync as `On` (#183) — @thlurte
+
 ## [0.4.8] - 2026-12-26
 
 ### Fixed
