@@ -13,6 +13,7 @@ export interface BookRow {
   file_url: string;
   file_type: string;
   toc_json: string;
+  content_hash?: string;
   created_at: string;
   last_opened_at: string;
   updated_at: string;
@@ -262,6 +263,13 @@ export function getDb(): Database.Database {
   const annotColNames = new Set(annotCols.map((c) => c.name));
   if (!annotColNames.has('embedding')) {
     db.exec(`ALTER TABLE annotations ADD COLUMN embedding BLOB`);
+  }
+
+  // Safe migration for local LAN sync book content hash
+  const bookCols = db.prepare(`PRAGMA table_info(books)`).all() as { name: string }[];
+  const bookColNames = new Set(bookCols.map((c) => c.name));
+  if (!bookColNames.has('content_hash')) {
+    db.exec(`ALTER TABLE books ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''`);
   }
 
   dbInstance = db;

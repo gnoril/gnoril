@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiBook, FiBookmark, FiCheck, FiCpu, FiMessageCircle, FiRefreshCw, FiServer, FiSettings, FiSun } from 'react-icons/fi';
+import { FiArrowLeft, FiBook, FiBookmark, FiCheck, FiCpu, FiMessageCircle, FiRefreshCw, FiServer, FiSettings, FiSun, FiWifi } from 'react-icons/fi';
 import { Highlighter } from 'lucide-react';
 import { THEME_PALETTES, applyThemePalette, getActivePalette, ThemePalette } from '@/lib/themes';
 import { LLMSettingsSection } from '@/components/settings/LLMSettingsModal';
 import { MCPSettingsSection } from '@/components/settings/MCPSettingsSection';
+import { SyncSettingsSection } from '@/components/settings/SyncSettingsSection';
 import { UpdateSettingsSection } from '@/components/settings/UpdateSettingsSection';
 
-type SettingsTab = 'appearance' | 'ai' | 'mcp' | 'updates';
+type SettingsTab = 'appearance' | 'ai' | 'sync' | 'mcp' | 'updates';
 
 const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'appearance', label: 'Appearance', icon: FiSun },
     { id: 'ai', label: 'AI & Models', icon: FiCpu },
+    { id: 'sync', label: 'Local Sync', icon: FiWifi },
     { id: 'mcp', label: 'MCP Server', icon: FiServer },
     { id: 'updates', label: 'Updates', icon: FiRefreshCw },
 ];
@@ -193,6 +195,7 @@ export function SettingsPage() {
                     )}
 
                     {activeTab === 'ai' && <LLMSettingsSection />}
+                    {activeTab === 'sync' && <SyncSettingsSection />}
                     {activeTab === 'mcp' && <MCPSettingsSection />}
                     {activeTab === 'updates' && <UpdateSettingsSection />}
                 </main>
