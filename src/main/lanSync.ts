@@ -437,6 +437,14 @@ function mergeIncomingState(payload: SyncStatePayload, byHash: Map<string, { id:
         db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(t.entity_id);
       } else if (t.entity_type === 'collection') {
         db.prepare(`DELETE FROM collections WHERE id = ?`).run(t.entity_id);
+      } else if (t.entity_type === 'book') {
+        const target = db
+          .prepare(`SELECT id FROM books WHERE content_hash = ?`)
+          .get(t.entity_id) as { id: string } | undefined;
+        if (target) {
+          db.prepare(`DELETE FROM chunks_fts WHERE book_id = ?`).run(target.id);
+          db.prepare(`DELETE FROM books WHERE id = ?`).run(target.id);
+        }
       }
     }
 
@@ -733,33 +741,24 @@ async function handleSyncRequest(req: http.IncomingMessage, res: http.ServerResp
       }
       const rows = getDb()
         .prepare(
-          `SELECT chunk_id, embedding FROM chunks WHERE book_id = ? AND embedding IS NOT NULL ORDER BY chunk_id ASC`
+          `SELECT chunk_id, chapter_name, text, embedding FROM chunks WHERE book_id = ? AND embedding IS NOT NULL ORDER BY chunk_id ASC`
         )
-        .all(target.id) as { chunk_id: number; embedding: Buffer }[];
+        .all(target.id) as { chunk_id: number; chapter_name: string; text: string; embedding: Buffer }[];
       return sendJson(res, 200, {
         model: 'Xenova/jina-embeddings-v2-small-en',
         dim: 512,
         count: rows.length,
         embeddings: rows.map((r) => ({
           chunk_id: r.chunk_id,
+          chapter_name: r.chapter_name || '',
+          text: r.text || '',
           b64: r.embedding.toString('base64'),
         })),
       });
     }
 
-    // 6. Upload a book missing on Desktop
+    // 6. Upload a book missing on Desktop (streamed to disk + incremental SHA-256)
     if (req.method === 'POST' && pathname === '/sync/books/upload') {
-      const raw = await readRawBody(req);
-      if (raw.length === 0) {
-        return sendJson(res, 400, { error: 'Empty file upload' });
-      }
-      const computedHash = sha256Hex(raw);
-      const { byHash } = getAllSyncedBooks();
-      const existing = byHash.get(computedHash);
-      if (existing) {
-        return sendJson(res, 200, { id: existing.id, content_hash: computedHash, deduplicated: true });
-      }
-
       const rawName = decodeURIComponent(String(req.headers['x-filename'] || 'SyncedBook.epub'));
       const fileType: 'epub' | 'pdf' =
         String(req.headers['x-file-type'] || '').toLowerCase() === 'pdf' || rawName.toLowerCase().endsWith('.pdf')
@@ -767,7 +766,53 @@ async function handleSyncRequest(req: http.IncomingMessage, res: http.ServerResp
           : 'epub';
       const safeName = `${Date.now()}_${rawName.replace(/[^\w.\-]/g, '_')}`;
       const destPath = path.join(getUploadsDir(), safeName);
-      fs.writeFileSync(destPath, raw);
+
+      const hasher = crypto.createHash('sha256');
+      let totalBytes = 0;
+      const maxBytes = 250 * 1024 * 1024;
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const out = fs.createWriteStream(destPath);
+          req.on('data', (chunk) => {
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            totalBytes += buf.length;
+            if (totalBytes > maxBytes) {
+              out.destroy();
+              req.destroy();
+              reject(new Error('Payload exceeds max LAN sync upload limit (250 MB).'));
+              return;
+            }
+            hasher.update(buf);
+            if (!out.write(buf)) {
+              req.pause();
+              out.once('drain', () => req.resume());
+            }
+          });
+          req.on('end', () => out.end(() => resolve()));
+          req.on('error', (err) => {
+            out.destroy();
+            reject(err);
+          });
+          out.on('error', reject);
+        });
+      } catch (err) {
+        if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+        throw err;
+      }
+
+      if (totalBytes === 0) {
+        if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+        return sendJson(res, 400, { error: 'Empty file upload' });
+      }
+
+      const computedHash = hasher.digest('hex');
+      const { byHash } = getAllSyncedBooks();
+      const existing = byHash.get(computedHash);
+      if (existing) {
+        if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+        return sendJson(res, 200, { id: existing.id, content_hash: computedHash, deduplicated: true });
+      }
 
       const meta = await extractBookMetadata(destPath, fileType).catch(() => ({
         title: '',
