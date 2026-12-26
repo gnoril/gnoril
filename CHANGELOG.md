@@ -2,6 +2,15 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.2] - 2026-12-26
+
+### Added
+- **Local Wi-Fi Sync Server**: opt-in LAN sync server (`0.0.0.0:43116`) with one-time 6-digit pairing codes, SHA-256-hashed Bearer device tokens, content-hash book deduplication, file upload/download, and bidirectional `/sync/state` merge for progress, highlights, bookmarks, collections, and reading streaks (#153) — @thlurte
+- **Local Sync Settings UI**: new **Local Sync** tab in Settings with live toggle, LAN address/port controls, pairing code rotation, and paired-device revocation (#153) — @thlurte
+
+### Changed
+- **Tagline Update**: updated desktop description to "Open knowledge harness for reading and cited research." (#152) — @thlurte
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
