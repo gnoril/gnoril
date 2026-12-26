@@ -272,6 +272,15 @@ export function getDb(): Database.Database {
     db.exec(`ALTER TABLE books ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''`);
   }
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sync_tombstones (
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      PRIMARY KEY (entity_type, entity_id)
+    );
+  `);
+
   dbInstance = db;
   return db;
 }
