@@ -61,6 +61,14 @@ function createHarness(db) {
       startMcpServer: async () => ({}),
       stopMcpServer: async () => ({}),
     },
+    './lanSync': {
+      getLanSyncStatus: () => ({ enabled: false, running: false, port: 43116, devices: [] }),
+      saveLanSyncConfig: () => ({ enabled: false, port: 43116, devices: [] }),
+      startLanSyncServer: async () => ({}),
+      stopLanSyncServer: async () => ({}),
+      rotatePairingCode: () => '123456',
+      revokePairedDevice: () => ({ enabled: false, running: false, port: 43116, devices: [] }),
+    },
   };
 
   const context = {

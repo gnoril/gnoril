@@ -15,6 +15,14 @@ import {
 import { getPassageByProgress, searchLibrary } from './search';
 import { embedQuery } from './embeddings';
 import { getMcpStatus, saveMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
+import {
+  getLanSyncStatus,
+  revokePairedDevice,
+  rotatePairingCode,
+  saveLanSyncConfig,
+  startLanSyncServer,
+  stopLanSyncServer,
+} from './lanSync';
 
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -157,6 +165,28 @@ export async function startLocalServer(): Promise<number> {
         });
         const status = nextCfg.enabled ? await startMcpServer(nextCfg.port) : await stopMcpServer();
         return sendJson(req, res, 200, status);
+      }
+
+      // Local Wi-Fi Sync Server status, live toggle, code rotation & device revocation
+      if (req.method === 'GET' && pathname === '/lan-sync/status') {
+        return sendJson(req, res, 200, getLanSyncStatus());
+      }
+      if ((req.method === 'PUT' || req.method === 'POST') && pathname === '/lan-sync/config') {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const nextCfg = saveLanSyncConfig({
+          enabled: body.enabled,
+          port: body.port,
+        });
+        const status = nextCfg.enabled ? await startLanSyncServer(nextCfg.port) : await stopLanSyncServer();
+        return sendJson(req, res, 200, status);
+      }
+      if (req.method === 'POST' && pathname === '/lan-sync/rotate-code') {
+        rotatePairingCode();
+        return sendJson(req, res, 200, getLanSyncStatus());
+      }
+      const revokeMatch = pathname.match(/^\/lan-sync\/devices\/([^/]+)$/);
+      if (req.method === 'DELETE' && revokeMatch) {
+        return sendJson(req, res, 200, revokePairedDevice(decodeURIComponent(revokeMatch[1])));
       }
 
       // Settings

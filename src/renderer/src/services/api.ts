@@ -295,6 +295,68 @@ export async function updateMcpConfig(config: { enabled?: boolean; port?: number
 }
 
 // ============================================================================
+// Local Wi-Fi Sync Server
+// ============================================================================
+
+export interface LanSyncDevice {
+    id: string;
+    name: string;
+    pairedAt: string;
+    lastSyncAt: string | null;
+}
+
+export interface LanSyncStatus {
+    enabled: boolean;
+    running: boolean;
+    port: number;
+    serverName: string;
+    lanIps: string[];
+    endpoint: string;
+    pairingCode: string;
+    devices: LanSyncDevice[];
+    error: string | null;
+}
+
+export async function fetchLanSyncStatus(): Promise<LanSyncStatus> {
+    const response = await fetchWithAuth('/lan-sync/status');
+    if (!response.ok) {
+        throw new Error('Failed to fetch Local Sync status');
+    }
+    return response.json();
+}
+
+export async function updateLanSyncConfig(config: { enabled?: boolean; port?: number }): Promise<LanSyncStatus> {
+    const response = await fetchWithAuth('/lan-sync/config', {
+        method: 'PUT',
+        body: JSON.stringify(config),
+    });
+    if (!response.ok) {
+        throw new Error('Failed to update Local Sync config');
+    }
+    return response.json();
+}
+
+export async function rotateLanSyncCode(): Promise<LanSyncStatus> {
+    const response = await fetchWithAuth('/lan-sync/rotate-code', {
+        method: 'POST',
+    });
+    if (!response.ok) {
+        throw new Error('Failed to rotate pairing code');
+    }
+    return response.json();
+}
+
+export async function revokeLanSyncDevice(deviceId: string): Promise<LanSyncStatus> {
+    const response = await fetchWithAuth(`/lan-sync/devices/${encodeURIComponent(deviceId)}`, {
+        method: 'DELETE',
+    });
+    if (!response.ok) {
+        throw new Error('Failed to revoke device');
+    }
+    return response.json();
+}
+
+// ============================================================================
 // Chat (Placeholder - endpoints need verification)
 // ============================================================================
 

@@ -3,6 +3,7 @@ import path from 'path';
 import { getDb } from './db';
 import { startLocalServer } from './localServer';
 import { getMcpConfig, startMcpServer, stopMcpServer } from './mcpServer';
+import { getLanSyncConfig, startLanSyncServer, stopLanSyncServer } from './lanSync';
 import { initUpdater } from './updater';
 
 let mainWindow: BrowserWindow | null = null;
@@ -73,6 +74,11 @@ app.whenReady().then(async () => {
     await startMcpServer(mcpCfg.port);
   }
 
+  const lanCfg = getLanSyncConfig();
+  if (lanCfg.enabled) {
+    await startLanSyncServer(lanCfg.port);
+  }
+
   createWindow();
   initUpdater(() => mainWindow);
 
@@ -83,6 +89,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   stopMcpServer().catch(() => {});
+  stopLanSyncServer().catch(() => {});
 });
 
 app.on('window-all-closed', () => {
