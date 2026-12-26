@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+import { Bonjour, type Service } from 'bonjour-service';
 import { getDb, getUploadsDir } from './db';
 import { extractBookMetadata, processBookJob } from './ingestion';
 
@@ -93,6 +94,8 @@ export interface SyncStatePayload {
 }
 
 let syncServer: http.Server | null = null;
+let bonjourInstance: Bonjour | null = null;
+let bonjourService: Service | null = null;
 let activePort: number = DEFAULT_LAN_SYNC_PORT;
 let lastError: string | null = null;
 let currentPairingCode: string = generatePairingCode();
@@ -899,6 +902,20 @@ export async function startLanSyncServer(port?: number): Promise<LanSyncStatus> 
     srv.listen(targetPort, '0.0.0.0', () => {
       syncServer = srv;
       activePort = targetPort;
+      try {
+        bonjourInstance = new Bonjour();
+        bonjourService = bonjourInstance.publish({
+          name: `Gnoril (${os.hostname()})`,
+          type: 'gnoril-sync',
+          port: targetPort,
+          txt: { version: '1' },
+        });
+        console.log(`[LanSync] mDNS advertising _gnoril-sync._tcp on port ${targetPort}`);
+      } catch (err) {
+        console.warn('[LanSync] Failed to start mDNS advertisement:', err);
+        bonjourService = null;
+        bonjourInstance = null;
+      }
       console.log(`[LanSync] Listening on 0.0.0.0:${targetPort} (${getLanIps()[0] || 'localhost'})`);
       resolve(getLanSyncStatus());
     });
@@ -906,6 +923,22 @@ export async function startLanSyncServer(port?: number): Promise<LanSyncStatus> 
 }
 
 export async function stopLanSyncServer(): Promise<LanSyncStatus> {
+  if (bonjourService) {
+    try {
+      bonjourService.stop?.();
+    } catch {
+      // ignore stop error
+    }
+    bonjourService = null;
+  }
+  if (bonjourInstance) {
+    try {
+      bonjourInstance.destroy();
+    } catch {
+      // ignore destroy error
+    }
+    bonjourInstance = null;
+  }
   if (!syncServer) return getLanSyncStatus();
   const srv = syncServer;
   syncServer = null;
