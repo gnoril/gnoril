@@ -39,6 +39,21 @@ jobs:
           npm ci --ignore-scripts
           node node_modules/electron/install.js
 
+      - name: Sync package.json version from git tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ver = String(process.env.TAG_NAME || "").replace(/^v/, "");
+            if (!ver) process.exit(0);
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = ver;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            console.log("Stamped package.json version ->", ver);
+          '
+
       - name: Typecheck
         run: npm run typecheck
 

@@ -2,6 +2,15 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.6] - 2026-12-26
+
+### Added
+- **Gnoril Cloud Sign-In & Deep Link Protocol**: added optional Gnoril Cloud Sync sign-in button in Settings (`Off` by default), registered `gnoril://` deep-link protocol (`open-url` + `second-instance`), and encrypted session token persistence via Electron `safeStorage` (#171, #172) — @thlurte
+- **QR Pairing Code & mDNS Broadcast**: renders scannable QR code in Settings alongside the 6-digit pairing code and advertises `_gnoril-sync._tcp` on the local network via `bonjour-service` (#166) — @thlurte
+
+### Fixed
+- **Auto-Updater Version Sync**: stamps `package.json` version automatically from git release tags in `release.yml` so `electron-updater` always sees new releases — @thlurte
+
 ## [0.4.3] - 2026-12-26
 
 ### Added
