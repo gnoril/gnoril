@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.11] - 2026-12-26
+
+### Fixed
+- **Cloud Sync Book Paths**: resolve relative `/uploads/` book paths under `userData/gnoril-data` so local EPUB/PDF files upload to Gnoril Cloud alongside embeddings (#189) — @thlurte
+
 ## [0.4.10] - 2026-12-26
 
 ### Added
