@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.13] - 2026-12-27
+
+### Added
+- **Two-Way Cloud Sync**: pulls missing books from S3 via `/v1/books/download-url` and merges remote annotations, bookmarks, and reading sessions from `GET /v1/sync/state` into local SQLite (#195) — @thlurte
+
 ## [0.4.12] - 2026-12-26
 
 ### Added
