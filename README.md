@@ -9,10 +9,11 @@
 
 **Open knowledge harness for reading and cited research.**
 
-Reading deeply shouldn't mean copy-pasting passages into a browser tab or uploading your library to someone else's cloud. Gnoril puts a clean, distraction-free EPUB & PDF reader and a cited AI research companion in one native desktop app.
+Reading shouldn't mean copy-pasting passages into a browser tab or uploading your library to someone else's cloud. Gnoril puts a clean, distraction-free EPUB & PDF reader and a cited AI research companion in one native desktop app.
 
 - **Your books stay on your machine.** Library files, highlights, notes, chat history, and search indexes live locally — no account, no cloud lock-in, no Docker.
-- **Chat across your whole library.** Use the global **Chat** view (`/chat`) with dedicated session history, a tool-calling agent that reads TOCs and full chapters, and an embedded resizable EPUB/PDF preview panel right next to your conversation.
+- **Local Wi-Fi Sync with Mobile.** Pair Gnoril Desktop with [**Gnoril Mobile**](https://github.com/gnoril/gnoril-mobile) on the same Wi-Fi using a one-time 6-digit code to sync EPUB/PDF books, reading progress, highlights, bookmarks, collections, reading streaks, and local embeddings — with zero cloud dependency.
+- **Research Mode & Whole-Library Chat.** Run structured, cited research across your library or chat in the global **Chat** view (`/chat`) with dedicated session history, a tool-calling agent that reads TOCs and full chapters, and an embedded resizable EPUB/PDF preview panel right next to your conversation.
 - **Ask questions with real citations.** Gnoril searches across chapters, exact passages, your highlights, and your notes — with clickable, sequentially numbered citations (`[1]`, `[2]`, …) that jump straight to the exact spot in the book.
 - **Reference anything as you chat.** Type `#` to pull in chapters or `@` to reference your highlights right from the chat bar.
 - **Connect to Claude & Cursor (Built-in MCP Server).** Enable the local MCP server (`127.0.0.1:43115/mcp`) in Settings so Claude Code, Cursor, or Claude Desktop can search across your library, highlights, and notes — or even import books directly from a local path or URL. See [docs/mcp.md](docs/mcp.md).
@@ -23,9 +24,16 @@ Reading deeply shouldn't mean copy-pasting passages into a browser tab or upload
 
 Grab the latest installer for your OS from [**Releases**](https://github.com/gnoril/gnoril/releases/latest):
 
-- **Linux**: `.AppImage` or `.deb`
+- **Linux**: `.AppImage`, `.deb`, or `.pacman`
 - **macOS**: `.dmg`
 - **Windows**: `.exe`
+
+### Companion Mobile App
+
+Grab [**Gnoril Mobile**](https://github.com/gnoril/gnoril-mobile/releases/latest) to read offline and sync over your local Wi-Fi:
+
+- **Android**: Direct APK (`arm64-v8a` and `armeabi-v7a`) — Google Play coming soon
+- **iOS**: Unsigned `.ipa` (AltStore / SideStore / Sideloadly) — App Store coming soon
 
 ### First-Time Setup
 
