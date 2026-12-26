@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import path from 'path';
+import { app } from 'electron';
 import { getDb } from './db';
 
 const CLOUD_API_URL = 'https://api.gnoril.com';
@@ -26,7 +28,11 @@ function resolveBookPath(fileUrl: string): string | null {
       return fileUrl.replace(/^file:\/\//, '');
     }
   }
-  return fs.existsSync(fileUrl) ? fileUrl : null;
+  if (fs.existsSync(fileUrl)) return fileUrl;
+  const dataDir = path.join(app.getPath('userData'), 'gnoril-data');
+  const relCandidate = path.join(dataDir, fileUrl.replace(/^\/+/, ''));
+  if (fs.existsSync(relCandidate)) return relCandidate;
+  return null;
 }
 
 export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSummary> {
@@ -97,6 +103,8 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
         });
         if (putRes.ok) {
           uploadedBooks += 1;
+        } else {
+          console.error(`[CloudSync] Book upload failed (${putRes.status}) for ${book.title}`);
         }
       }
     }
@@ -141,6 +149,8 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
         });
         if (putEmbRes.ok) {
           uploadedEmbeddings += 1;
+        } else {
+          console.error(`[CloudSync] Embeddings upload failed (${putEmbRes.status}) for ${book.title}`);
         }
       }
     }
