@@ -70,6 +70,7 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
   }[];
 
   const hashByLocalId = new Map<string, string>();
+  const bookSizeByHash = new Map<string, number>();
   let uploadedBooks = 0;
   let uploadedEmbeddings = 0;
 
@@ -86,6 +87,13 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
     }
     if (!hash) continue;
     hashByLocalId.set(book.id, hash);
+    if (filePath && fs.existsSync(filePath)) {
+      try {
+        bookSizeByHash.set(hash, fs.statSync(filePath).size);
+      } catch {
+        // ignore stat errors
+      }
+    }
 
     if (!remoteHashes.has(hash) && filePath && fs.existsSync(filePath)) {
       const presignRes = await fetch(`${CLOUD_API_URL}/v1/books/upload-url`, {
@@ -161,6 +169,24 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
     .prepare(`SELECT book_id, progress_percent, last_read_at FROM reading_progress`)
     .all() as { book_id: string; progress_percent: number; last_read_at: string }[];
 
+  const progressByBookId = new Map(progressRows.map((p) => [p.book_id, p]));
+
+  const books = localBooks
+    .filter((b) => hashByLocalId.has(b.id))
+    .map((b) => {
+      const hash = hashByLocalId.get(b.id)!;
+      const prog = progressByBookId.get(b.id);
+      return {
+        content_hash: hash,
+        title: b.title || 'Untitled',
+        author: b.author || '',
+        file_type: b.file_type || 'epub',
+        file_size: bookSizeByHash.get(hash) ?? 0,
+        progress_percent: prog?.progress_percent ?? 0,
+        last_opened_at: prog?.last_read_at || new Date().toISOString(),
+      };
+    });
+
   const progress = progressRows
     .filter((p) => hashByLocalId.has(p.book_id))
     .map((p) => ({
@@ -210,15 +236,58 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
     created_at: c.created_at,
   }));
 
+  const bookmarkRows = db
+    .prepare(`SELECT id, book_id, label, chapter_title, progress_percent, created_at FROM bookmarks`)
+    .all() as {
+    id: string;
+    book_id: string;
+    label: string;
+    chapter_title: string;
+    progress_percent: number;
+    created_at: string;
+  }[];
+
+  const bookmarks = bookmarkRows
+    .filter((bm) => hashByLocalId.has(bm.book_id))
+    .map((bm) => ({
+      id: bm.id,
+      book_hash: hashByLocalId.get(bm.book_id)!,
+      label: bm.label,
+      chapter_title: bm.chapter_title,
+      progress_percent: bm.progress_percent,
+      created_at: bm.created_at,
+    }));
+
+  const sessionRows = db
+    .prepare(`SELECT id, book_id, duration_seconds, day, started_at FROM reading_sessions`)
+    .all() as {
+    id: string;
+    book_id: string;
+    duration_seconds: number;
+    day: string;
+    started_at: string;
+  }[];
+
+  const reading_sessions = sessionRows
+    .filter((s) => hashByLocalId.has(s.book_id))
+    .map((s) => ({
+      id: s.id,
+      book_hash: hashByLocalId.get(s.book_id)!,
+      duration_seconds: s.duration_seconds,
+      day: s.day,
+      created_at: s.started_at,
+    }));
+
   const stateRes = await fetch(`${CLOUD_API_URL}/v1/sync/state`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
+      books,
       progress,
       annotations,
-      bookmarks: [],
+      bookmarks,
       collections,
-      reading_sessions: [],
+      reading_sessions,
       tombstones: [],
     }),
   });
