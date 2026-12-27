@@ -278,6 +278,15 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
       created_at: s.started_at,
     }));
 
+  let tombstones: { entity_type: string; entity_id: string }[] = [];
+  try {
+    tombstones = db
+      .prepare(`SELECT entity_type, entity_id FROM sync_tombstones`)
+      .all() as { entity_type: string; entity_id: string }[];
+  } catch {
+    tombstones = [];
+  }
+
   const stateRes = await fetch(`${CLOUD_API_URL}/v1/sync/state`, {
     method: 'POST',
     headers,
@@ -288,7 +297,7 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
       bookmarks,
       collections,
       reading_sessions,
-      tombstones: [],
+      tombstones,
     }),
   });
   if (!stateRes.ok) {
@@ -371,6 +380,46 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
           rb.last_opened_at || new Date().toISOString()
         );
         localIdByHash.set(rb.content_hash, newBookId);
+
+        // Also pull pre-computed chunk embeddings if available so we don't re-index
+        try {
+          const embDlRes = await fetch(`${CLOUD_API_URL}/v1/books/download-url`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ content_hash: rb.content_hash, file_type: 'embeddings' }),
+          });
+          if (embDlRes.ok) {
+            const { download_url: embUrl } = (await embDlRes.json()) as { download_url: string };
+            const embFileRes = await fetch(embUrl);
+            if (embFileRes.ok) {
+              const embData = (await embFileRes.json()) as {
+                chunks?: {
+                  chunk_id: number;
+                  chapter_name: string;
+                  text: string;
+                  coordinates_json: string;
+                  embedding_b64: string;
+                }[];
+              };
+              const insertChunk = db.prepare(
+                `INSERT OR IGNORE INTO chunks (book_id, chunk_id, chapter_name, text, coordinates_json, embedding)
+                 VALUES (?, ?, ?, ?, ?, ?)`
+              );
+              for (const ch of embData.chunks || []) {
+                insertChunk.run(
+                  newBookId,
+                  ch.chunk_id,
+                  ch.chapter_name || '',
+                  ch.text || '',
+                  ch.coordinates_json || '{}',
+                  ch.embedding_b64 ? Buffer.from(ch.embedding_b64, 'base64') : null
+                );
+              }
+            }
+          }
+        } catch {
+          // non-fatal if embeddings blob doesn't exist yet
+        }
       }
 
       for (const ann of remote.annotations || []) {
