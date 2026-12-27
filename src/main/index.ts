@@ -76,6 +76,20 @@ ipcMain.handle('gnoril:cloud-sync-now', async () => {
   return await syncWithGnorilCloud(token);
 });
 
+ipcMain.handle('gnoril:get-cloud-stats', async () => {
+  const token = readCloudSessionToken();
+  if (!token) return null;
+  try {
+    const res = await fetch('https://api.gnoril.com/v1/sync/stats', {
+      headers: { 'X-Session-Token': token, Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+});
+
 ipcMain.on('gnoril:get-api-url', (event) => {
   event.returnValue = `http://127.0.0.1:${apiPort}`;
 });

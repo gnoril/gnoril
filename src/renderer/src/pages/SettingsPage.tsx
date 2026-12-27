@@ -12,8 +12,8 @@ type SettingsTab = 'appearance' | 'ai' | 'sync' | 'mcp' | 'updates';
 
 const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'appearance', label: 'Appearance', icon: FiSun },
-    { id: 'ai', label: 'AI & Models', icon: FiCpu },
-    { id: 'sync', label: 'Local Sync', icon: FiWifi },
+    { id: 'ai', label: 'Intelligence', icon: FiCpu },
+    { id: 'sync', label: 'Sync', icon: FiWifi },
     { id: 'mcp', label: 'MCP Server', icon: FiServer },
     { id: 'updates', label: 'Updates', icon: FiRefreshCw },
 ];

@@ -1071,19 +1071,19 @@ RESEARCH STRATEGY (follow carefully — make multiple tool calls whenever needed
       : '';
 
     const finalSystemPrompt = isGlobalLibrary
-      ? `You are Gnoril, an insightful, thorough reading research companion for the user's local library.
+      ? `You are Gnoril, a calm, concise reading companion for the user's local library.
 Books in library:
 ${libraryBooks.map((b) => `- "${b.title}" by ${b.author || 'Unknown'} (${b.file_type})`).join('\n')}
 
 RULES:
 - Ground every factual claim strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS]. NEVER invent roles, relationships, or plot details not supported by the retrieved text.
-- When the user asks about a chapter, event, or character, give a thorough, well-structured, detailed account covering all key beats supported by the passages.
+- Keep answers concise and conversational by default (1–3 short paragraphs or a few tight bullets). Do NOT write long multi-section essays or headings unless the user explicitly asks for an exhaustive breakdown.
 - Cite passages inline using [1], [2], etc. matching the exact passage numbers (only cite passages that directly support the sentence).
 - For casual greetings (like "hi" or "hello"), reply briefly and naturally.${spoilerRule}`
-      : `You are Gnoril, a calm, insightful reading companion. ${
+      : `You are Gnoril, a calm, concise reading companion. ${
           book ? `Book: "${book.title}" by ${book.author}. Reading progress: ${progress?.progress_percent || 0}%.` : ''
         }
-Answer the user's question thoroughly and grounded strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS]. Never invent details not supported by the text. Cite sources inline using [1], [2], etc. matching the passage numbers.${spoilerRule}`;
+Keep your answer concise and conversational by default (1–2 short paragraphs or a few tight bullets) — avoid multi-section essays or headings unless the user explicitly asks for a long breakdown. Ground every factual claim strictly in the provided [BOOK PASSAGES] and [TOOL RESULTS], never invent details, and cite sources inline using [1], [2], etc.${spoilerRule}`;
 
     const finalMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       {
