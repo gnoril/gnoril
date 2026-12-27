@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.18] - 2026-12-27
+
+### Fixed
+- **Gnoril Fusion Separation**: keeps Gnoril Fusion as an independent toggle without overwriting or exposing BYOK `Base URL`, `API Key`, `Model`, or cloud session tokens (#212) — @thlurte
+
 ## [0.4.17] - 2026-12-27
 
 ### Added
