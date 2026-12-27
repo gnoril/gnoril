@@ -76,6 +76,10 @@ ipcMain.handle('gnoril:cloud-sync-now', async () => {
   return await syncWithGnorilCloud(token);
 });
 
+ipcMain.handle('gnoril:get-cloud-token', () => {
+  return readCloudSessionToken() || '';
+});
+
 ipcMain.handle('gnoril:get-cloud-stats', async () => {
   const token = readCloudSessionToken();
   if (!token) return null;
