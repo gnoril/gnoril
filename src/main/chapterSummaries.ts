@@ -39,6 +39,9 @@ export function getCachedChapterSummaries(
     .all(bookId) as ChapterSummaryRow[];
 }
 
+const BOILERPLATE_CHAPTER_RE =
+  /^(beginning|welcome|table of contents|contents|copyright(\s+page)?|acknowledgments?|acknowledgements?|also by\b|acclaim for\b|praise for\b|dedication|title page|half title|colophon|about the author|cover)$/i;
+
 /**
  * Lazy-generates and caches a concise chapter summary using the `indexing`
  * LLM role (falling back to the main configured model).
@@ -47,6 +50,9 @@ export async function getOrCreateChapterSummary(
   bookId: string,
   chapterName: string
 ): Promise<ChapterSummaryRow | null> {
+  if (BOILERPLATE_CHAPTER_RE.test((chapterName || '').trim())) {
+    return null;
+  }
   const db = getDb();
   const cached = db
     .prepare(`SELECT * FROM chapter_summaries WHERE book_id = ? AND chapter_name = ?`)
@@ -78,9 +84,14 @@ export async function getOrCreateChapterSummary(
     return null;
   }
 
-  const client = new OpenAI({ apiKey: cfg.apiKey, baseURL: cfg.baseUrl });
+  const client = new OpenAI({
+    apiKey: cfg.apiKey,
+    baseURL: cfg.baseUrl,
+    defaultHeaders: { 'X-Gnoril-Role': 'indexing' },
+  });
   const resp = await client.chat.completions.create({
     model: cfg.model,
+    max_tokens: 280,
     messages: [
       {
         role: 'system',
