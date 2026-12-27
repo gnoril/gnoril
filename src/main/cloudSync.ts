@@ -117,48 +117,50 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
       }
     }
 
-    // Export and upload per-book chunk embeddings so other devices don't have to re-index
-    const embeddedChunks = db
-      .prepare(
-        `SELECT chunk_id, chapter_name, text, coordinates_json, embedding
-         FROM chunks WHERE book_id = ? AND embedding IS NOT NULL ORDER BY chunk_id ASC`
-      )
-      .all(book.id) as {
-      chunk_id: number;
-      chapter_name: string;
-      text: string;
-      coordinates_json: string;
-      embedding: Buffer;
-    }[];
+    // Export and upload per-book chunk embeddings only for books not yet on cloud
+    if (!remoteHashes.has(hash)) {
+      const embeddedChunks = db
+        .prepare(
+          `SELECT chunk_id, chapter_name, text, coordinates_json, embedding
+           FROM chunks WHERE book_id = ? AND embedding IS NOT NULL ORDER BY chunk_id ASC`
+        )
+        .all(book.id) as {
+        chunk_id: number;
+        chapter_name: string;
+        text: string;
+        coordinates_json: string;
+        embedding: Buffer;
+      }[];
 
-    if (embeddedChunks.length > 0) {
-      const embPresignRes = await fetch(`${CLOUD_API_URL}/v1/books/upload-url`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ content_hash: hash, file_type: 'embeddings' }),
-      });
-      if (embPresignRes.ok) {
-        const { upload_url } = (await embPresignRes.json()) as { upload_url: string };
-        const payload = JSON.stringify({
-          content_hash: hash,
-          model: 'Xenova/jina-embeddings-v2-small-en',
-          chunks: embeddedChunks.map((c) => ({
-            chunk_id: c.chunk_id,
-            chapter_name: c.chapter_name,
-            text: c.text,
-            coordinates_json: c.coordinates_json,
-            embedding_b64: c.embedding.toString('base64'),
-          })),
+      if (embeddedChunks.length > 0) {
+        const embPresignRes = await fetch(`${CLOUD_API_URL}/v1/books/upload-url`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ content_hash: hash, file_type: 'embeddings' }),
         });
-        const putEmbRes = await fetch(upload_url, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: payload,
-        });
-        if (putEmbRes.ok) {
-          uploadedEmbeddings += 1;
-        } else {
-          console.error(`[CloudSync] Embeddings upload failed (${putEmbRes.status}) for ${book.title}`);
+        if (embPresignRes.ok) {
+          const { upload_url } = (await embPresignRes.json()) as { upload_url: string };
+          const payload = JSON.stringify({
+            content_hash: hash,
+            model: 'Xenova/jina-embeddings-v2-small-en',
+            chunks: embeddedChunks.map((c) => ({
+              chunk_id: c.chunk_id,
+              chapter_name: c.chapter_name,
+              text: c.text,
+              coordinates_json: c.coordinates_json,
+              embedding_b64: c.embedding.toString('base64'),
+            })),
+          });
+          const putEmbRes = await fetch(upload_url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: payload,
+          });
+          if (putEmbRes.ok) {
+            uploadedEmbeddings += 1;
+          } else {
+            console.error(`[CloudSync] Embeddings upload failed (${putEmbRes.status}) for ${book.title}`);
+          }
         }
       }
     }
@@ -399,19 +401,72 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
           day: string;
           created_at: string;
         }[];
+        tombstones?: {
+          entity_type: string;
+          entity_id: string;
+          deleted_at?: string;
+        }[];
       };
+
+      const deletedBookHashes = new Set(
+        (remote.tombstones || [])
+          .filter((t) => t.entity_type === 'book')
+          .map((t) => t.entity_id)
+      );
+
+      // Apply incoming tombstones first
+      for (const t of remote.tombstones || []) {
+        if (!t.entity_type || !t.entity_id) continue;
+        try {
+          db.prepare(
+            `INSERT OR IGNORE INTO sync_tombstones (entity_type, entity_id, deleted_at) VALUES (?, ?, ?)`
+          ).run(t.entity_type, t.entity_id, t.deleted_at || new Date().toISOString());
+        } catch {
+          // ignore if schema differs
+        }
+        if (t.entity_type === 'annotation') {
+          db.prepare(`DELETE FROM annotations WHERE id = ?`).run(t.entity_id);
+        } else if (t.entity_type === 'bookmark') {
+          db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(t.entity_id);
+        } else if (t.entity_type === 'collection') {
+          db.prepare(`DELETE FROM collections WHERE id = ?`).run(t.entity_id);
+        } else if (t.entity_type === 'book') {
+          const target = db
+            .prepare(`SELECT id FROM books WHERE content_hash = ?`)
+            .get(t.entity_id) as { id: string } | undefined;
+          if (target) {
+            try {
+              db.prepare(`DELETE FROM chunks_fts WHERE book_id = ?`).run(target.id);
+            } catch {
+              // ignore
+            }
+            db.prepare(`DELETE FROM books WHERE id = ?`).run(target.id);
+          }
+        }
+      }
 
       const localIdByHash = new Map<string, string>();
       for (const [id, h] of hashByLocalId.entries()) {
-        localIdByHash.set(h, id);
+        if (!deletedBookHashes.has(h)) localIdByHash.set(h, id);
       }
+      const localTitleKeys = new Set(
+        localBooks.map((b) => `${(b.title || '').trim().toLowerCase()}::${(b.author || '').trim().toLowerCase()}`)
+      );
 
       const dataDir = path.join(app.getPath('userData'), 'gnoril-data');
       const uploadsDir = path.join(dataDir, 'uploads');
       if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
       for (const rb of remote.books || []) {
-        if (!rb.content_hash || localIdByHash.has(rb.content_hash)) continue;
+        const titleKey = `${(rb.title || '').trim().toLowerCase()}::${(rb.author || '').trim().toLowerCase()}`;
+        if (
+          !rb.content_hash ||
+          deletedBookHashes.has(rb.content_hash) ||
+          localIdByHash.has(rb.content_hash) ||
+          localTitleKeys.has(titleKey)
+        ) {
+          continue;
+        }
         const dlRes = await fetch(`${CLOUD_API_URL}/v1/books/download-url`, {
           method: 'POST',
           headers,
@@ -463,8 +518,11 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
                 `INSERT OR IGNORE INTO chunks (book_id, chunk_id, chapter_name, text, coordinates_json, embedding)
                  VALUES (?, ?, ?, ?, ?, ?)`
               );
+              const insertFts = db.prepare(
+                `INSERT INTO chunks_fts (book_id, chunk_id, chapter_name, text) VALUES (?, ?, ?, ?)`
+              );
               for (const ch of embData.chunks || []) {
-                insertChunk.run(
+                const res = insertChunk.run(
                   newBookId,
                   ch.chunk_id,
                   ch.chapter_name || '',
@@ -472,11 +530,40 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
                   ch.coordinates_json || '{}',
                   ch.embedding_b64 ? Buffer.from(ch.embedding_b64, 'base64') : null
                 );
+                if (res.changes > 0) {
+                  try {
+                    insertFts.run(newBookId, ch.chunk_id, ch.chapter_name || '', ch.text || '');
+                  } catch {
+                    // ignore FTS errors
+                  }
+                }
               }
             }
           }
         } catch {
           // non-fatal if embeddings blob doesn't exist yet
+        }
+      }
+
+      // Apply Last-Write-Wins reading_progress updates from remote books
+      for (const rb of remote.books || []) {
+        const bookId = localIdByHash.get(rb.content_hash);
+        if (!bookId || !rb.last_opened_at) continue;
+        const incomingTs = Date.parse(rb.last_opened_at) || 0;
+        const localProg = db
+          .prepare(`SELECT progress_percent, last_read_at FROM reading_progress WHERE book_id = ?`)
+          .get(bookId) as { progress_percent: number; last_read_at: string } | undefined;
+        const localTs = localProg?.last_read_at ? Date.parse(localProg.last_read_at) || 0 : 0;
+        const pct = Math.max(0, Math.min(100, Math.round(rb.progress_percent || 0)));
+        if (incomingTs > localTs && (pct > 0 || !localProg)) {
+          db.prepare(
+            `INSERT INTO reading_progress (book_id, progress_percent, last_read_at, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(book_id) DO UPDATE SET
+               progress_percent = excluded.progress_percent,
+               last_read_at = excluded.last_read_at,
+               updated_at = excluded.updated_at`
+          ).run(bookId, pct, rb.last_opened_at, rb.last_opened_at);
         }
       }
 
