@@ -394,7 +394,7 @@ export const SyncSettingsSection: React.FC = () => {
                 ) : (
                     <button
                         type="button"
-                        onClick={() => window.open('https://app.gnoril.com/login?client=desktop', '_blank', 'noopener,noreferrer')}
+                        onClick={() => window.open('https://cloud.gnoril.com/login?client=desktop', '_blank', 'noopener,noreferrer')}
                         className="shrink-0 px-3 py-1.5 rounded-md text-xs font-medium transition-colors border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
                     >
                         Sign in

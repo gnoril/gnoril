@@ -375,7 +375,7 @@ export const LLMSettingsSection: React.FC = () => {
                     </button>
                 ) : (
                     <a
-                        href="https://app.gnoril.com/?tab=usage"
+                        href="https://cloud.gnoril.com/?tab=usage"
                         target="_blank"
                         rel="noreferrer"
                         className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
@@ -384,7 +384,7 @@ export const LLMSettingsSection: React.FC = () => {
                     </a>
                 )}
                 <a
-                    href="https://app.gnoril.com/?tab=usage"
+                    href="https://cloud.gnoril.com/?tab=usage"
                     target="_blank"
                     rel="noreferrer"
                     className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border text-muted-foreground hover:text-foreground transition-colors"
