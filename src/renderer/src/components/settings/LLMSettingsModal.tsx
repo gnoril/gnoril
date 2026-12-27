@@ -31,6 +31,13 @@ export const LLMSettingsSection: React.FC = () => {
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [fusionEnabled, setFusionEnabled] = useState<boolean>(() => {
+        try {
+            return localStorage.getItem('gnoril_fusion_enabled') === '1';
+        } catch {
+            return false;
+        }
+    });
     const [fusionStats, setFusionStats] = useState<{
         plan?: string;
         ai_quota?: { enabled?: boolean; pct_5h?: number; pct_week?: number };
@@ -348,15 +355,22 @@ export const LLMSettingsSection: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                     type="button"
-                    onClick={async () => {
-                        setBaseUrl('https://api.gnoril.com/v1/llm');
-                        setModel('DeepSeek-V4.1-Flash');
-                        const tok = await (window as any).gnorilDesktop?.cloud?.getToken?.();
-                        if (tok) setApiKey(tok);
+                    onClick={() => {
+                        const next = !fusionEnabled;
+                        setFusionEnabled(next);
+                        try {
+                            localStorage.setItem('gnoril_fusion_enabled', next ? '1' : '0');
+                        } catch {
+                            // ignore
+                        }
                     }}
-                    className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
+                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                        fusionEnabled
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80'
+                    }`}
                 >
-                    Gnoril Fusion
+                    {fusionEnabled ? 'Gnoril Fusion · On' : 'Gnoril Fusion'}
                 </button>
                 <a
                     href="https://app.gnoril.com/?tab=usage"
