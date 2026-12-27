@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.15] - 2026-12-27
+
+### Fixed
+- **Cloud Sync Parity**: applies incoming tombstones and Last-Write-Wins `reading_progress` on pull, populates `chunks_fts` alongside pulled embeddings, deduplicates pulled books by title/author, and skips redundant `.embeddings.json` re-uploads (#202) — @thlurte
+
 ## [0.4.14] - 2026-12-27
 
 ### Added
