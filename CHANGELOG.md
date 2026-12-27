@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.17] - 2026-12-27
+
+### Added
+- **Gnoril Fusion Auto-Token**: automatically attaches the user's own `gnl1.` cloud session token when selecting Gnoril Fusion (#209) — @thlurte
+
 ## [0.4.16] - 2026-12-27
 
 ### Added
