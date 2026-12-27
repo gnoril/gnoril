@@ -2,6 +2,12 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.16] - 2026-12-27
+
+### Added
+- **Gnoril Fusion Settings**: renamed Settings tabs to `Intelligence` and `Sync`, added dedicated `Gnoril Fusion` hosted-compute card with live 5-hour & weekly AI quota progress bars (#206) — @thlurte
+- **AI Indexing Metering & Boilerplate Skip**: tags indexing calls with `X-Gnoril-Role: indexing`, skips boilerplate chapters, caps summaries at `max_tokens: 280`, and keeps standard Chat replies concise by default (#205) — @thlurte
+
 ## [0.4.15] - 2026-12-27
 
 ### Fixed
