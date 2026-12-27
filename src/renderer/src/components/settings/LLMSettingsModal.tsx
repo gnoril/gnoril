@@ -314,7 +314,7 @@ export const LLMSettingsSection: React.FC = () => {
                     }}
                     className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
                 >
-                    Use Gnoril Fusion
+                    Gnoril Fusion
                 </button>
                 <a
                     href="https://app.gnoril.com/?tab=usage"
