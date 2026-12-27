@@ -353,25 +353,36 @@ export const LLMSettingsSection: React.FC = () => {
                 </div>
             )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                    type="button"
-                    onClick={() => {
-                        const next = !fusionEnabled;
-                        setFusionEnabled(next);
-                        try {
-                            localStorage.setItem('gnoril_fusion_enabled', next ? '1' : '0');
-                        } catch {
-                            // ignore
-                        }
-                    }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                        fusionEnabled
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80'
-                    }`}
-                >
-                    {fusionEnabled ? 'Gnoril Fusion · On' : 'Gnoril Fusion'}
-                </button>
+                {fusionStats?.ai_quota?.enabled ? (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const next = !fusionEnabled;
+                            setFusionEnabled(next);
+                            try {
+                                localStorage.setItem('gnoril_fusion_enabled', next ? '1' : '0');
+                            } catch {
+                                // ignore
+                            }
+                        }}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                            fusionEnabled
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-border bg-secondary text-secondary-foreground hover:bg-secondary/80'
+                        }`}
+                    >
+                        {fusionEnabled ? 'Gnoril Fusion · On' : 'Gnoril Fusion'}
+                    </button>
+                ) : (
+                    <a
+                        href="https://app.gnoril.com/?tab=usage"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
+                    >
+                        Upgrade to Pro
+                    </a>
+                )}
                 <a
                     href="https://app.gnoril.com/?tab=usage"
                     target="_blank"
