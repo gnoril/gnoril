@@ -125,10 +125,11 @@ export const LLMSettingsSection: React.FC = () => {
     };
 
     return (
+        <div className="space-y-4">
         <form onSubmit={handleSave} className="p-4 border border-border rounded-lg space-y-3">
             <div className="flex items-center gap-2">
                 <Sparkles size={15} className="text-primary" />
-                <h3 className="font-medium text-sm">Gnoril Fusion</h3>
+                <h3 className="font-medium text-sm">AI Model (OpenAI-Compatible)</h3>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -289,5 +290,42 @@ export const LLMSettingsSection: React.FC = () => {
                 </button>
             </div>
         </form>
+
+        {/* Gnoril Fusion — hosted compute integration */}
+        <div className="p-4 border border-border rounded-lg space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <Sparkles size={15} className="text-primary" />
+                    <h3 className="font-medium text-sm">Gnoril Fusion</h3>
+                </div>
+                <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full border bg-muted text-muted-foreground border-border">
+                    Hosted Compute
+                </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+                Use Gnoril&apos;s hosted AI for Chat, Research Mode, and chapter summaries with rolling 5-hour and weekly quotas — no API key needed.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                    type="button"
+                    onClick={() => {
+                        setBaseUrl('https://api.gnoril.com/v1/llm');
+                        setModel('DeepSeek-V4.1-Flash');
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
+                >
+                    Use Gnoril Fusion
+                </button>
+                <a
+                    href="https://app.gnoril.com/?tab=usage"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border text-muted-foreground hover:text-foreground transition-colors"
+                >
+                    Manage Plan &amp; Usage
+                </a>
+            </div>
+        </div>
+        </div>
     );
 };
