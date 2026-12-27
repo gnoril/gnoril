@@ -2,6 +2,11 @@
 
 All notable changes to Gnoril Desktop are documented in this file.
 
+## [0.4.14] - 2026-12-27
+
+### Added
+- **Full Cloud Sync**: syncs `chat_sessions`, `chat_messages`, `reader_preferences` (no API keys), `sync_tombstones`, and pulls `.embeddings.json` into SQLite `chunks` (#198, #199) — @thlurte
+
 ## [0.4.13] - 2026-12-27
 
 ### Added
