@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('gnorilDesktop', {
   },
   cloud: {
     getStatus: (): Promise<{ connected: boolean }> => ipcRenderer.invoke('gnoril:get-cloud-status'),
+    getToken: (): Promise<string> => ipcRenderer.invoke('gnoril:get-cloud-token'),
     getStats: (): Promise<any> => ipcRenderer.invoke('gnoril:get-cloud-stats'),
     signOut: (): Promise<void> => ipcRenderer.invoke('gnoril:cloud-sign-out'),
     syncNow: (): Promise<{ uploadedBooks: number; uploadedEmbeddings: number; syncedAt: string }> =>

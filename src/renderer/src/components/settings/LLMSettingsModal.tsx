@@ -348,9 +348,11 @@ export const LLMSettingsSection: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                         setBaseUrl('https://api.gnoril.com/v1/llm');
                         setModel('DeepSeek-V4.1-Flash');
+                        const tok = await (window as any).gnorilDesktop?.cloud?.getToken?.();
+                        if (tok) setApiKey(tok);
                     }}
                     className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
                 >
