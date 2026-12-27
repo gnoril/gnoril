@@ -128,7 +128,7 @@ export const LLMSettingsSection: React.FC = () => {
         <form onSubmit={handleSave} className="p-4 border border-border rounded-lg space-y-3">
             <div className="flex items-center gap-2">
                 <Sparkles size={15} className="text-primary" />
-                <h3 className="font-medium text-sm">AI Model (OpenAI-Compatible)</h3>
+                <h3 className="font-medium text-sm">Gnoril Fusion</h3>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
