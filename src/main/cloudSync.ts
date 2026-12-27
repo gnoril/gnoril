@@ -278,6 +278,61 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
       created_at: s.started_at,
     }));
 
+  const chatSessionRows = db
+    .prepare(`SELECT id, book_id, title, created_at FROM chat_sessions`)
+    .all() as { id: string; book_id: string; title: string; created_at: string }[];
+
+  const chat_sessions = chatSessionRows.map((cs) => ({
+    id: cs.id,
+    book_hash: hashByLocalId.get(cs.book_id) || '',
+    title: cs.title || '',
+    created_at: cs.created_at,
+  }));
+
+  const chatMessageRows = db
+    .prepare(`SELECT id, session_id, role, content, refs_json, created_at FROM chat_messages`)
+    .all() as {
+    id: string;
+    session_id: string;
+    role: string;
+    content: string;
+    refs_json: string;
+    created_at: string;
+  }[];
+
+  const chat_messages = chatMessageRows.map((cm) => ({
+    id: cm.id,
+    session_id: cm.session_id,
+    role: cm.role,
+    content: cm.content,
+    citations_json: cm.refs_json || '[]',
+    created_at: cm.created_at,
+  }));
+
+  let reader_preferences: Record<string, unknown> | undefined;
+  try {
+    const us = db
+      .prepare(`SELECT theme, reader_config_json FROM user_settings LIMIT 1`)
+      .get() as { theme: string; reader_config_json: string } | undefined;
+    if (us) {
+      let cfg: Record<string, unknown> = {};
+      try {
+        cfg = JSON.parse(us.reader_config_json || '{}');
+      } catch {
+        cfg = {};
+      }
+      reader_preferences = {
+        theme_mode: us.theme || 'dark',
+        palette_id: String(cfg.paletteId || cfg.palette_id || 'charcoal'),
+        font_family: String(cfg.fontFamily || cfg.font_family || 'serif'),
+        font_size: Number(cfg.fontSize || cfg.font_size || 18),
+        line_height: Number(cfg.lineHeight || cfg.line_height || 1.6),
+      };
+    }
+  } catch {
+    // ignore missing settings
+  }
+
   let tombstones: { entity_type: string; entity_id: string }[] = [];
   try {
     tombstones = db
@@ -297,6 +352,9 @@ export async function syncWithGnorilCloud(token: string): Promise<CloudSyncSumma
       bookmarks,
       collections,
       reading_sessions,
+      chat_sessions,
+      chat_messages,
+      reader_preferences,
       tombstones,
     }),
   });
