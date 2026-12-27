@@ -31,6 +31,18 @@ export const LLMSettingsSection: React.FC = () => {
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [fusionStats, setFusionStats] = useState<{
+        plan?: string;
+        ai_quota?: { enabled?: boolean; pct_5h?: number; pct_week?: number };
+    } | null>(null);
+
+    useEffect(() => {
+        const cloud = (window as any).gnorilDesktop?.cloud;
+        if (!cloud?.getStats) return;
+        cloud.getStats().then((s: any) => {
+            if (s) setFusionStats(s);
+        }).catch(() => {});
+    }, []);
 
     const [rawSettings, setRawSettings] = useState<{
         theme?: string;
@@ -299,12 +311,40 @@ export const LLMSettingsSection: React.FC = () => {
                     <h3 className="font-medium text-sm">Gnoril Fusion</h3>
                 </div>
                 <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full border bg-muted text-muted-foreground border-border">
-                    Hosted Compute
+                    {fusionStats?.plan ? fusionStats.plan.toUpperCase() : 'Hosted Compute'}
                 </span>
             </div>
             <p className="text-xs text-muted-foreground">
                 Use Gnoril&apos;s hosted AI for Chat, Research Mode, and chapter summaries with rolling 5-hour and weekly quotas — no API key needed.
             </p>
+            {fusionStats?.ai_quota?.enabled && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-muted-foreground">
+                            <span>5-Hour AI Quota</span>
+                            <span>{Math.round(fusionStats.ai_quota.pct_5h ?? 0)}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                                className="h-full rounded-full bg-primary transition-all"
+                                style={{ width: `${Math.min(100, fusionStats.ai_quota.pct_5h ?? 0)}%` }}
+                            />
+                        </div>
+                    </div>
+                    <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-muted-foreground">
+                            <span>Weekly AI Quota</span>
+                            <span>{Math.round(fusionStats.ai_quota.pct_week ?? 0)}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                                className="h-full rounded-full bg-primary transition-all"
+                                style={{ width: `${Math.min(100, fusionStats.ai_quota.pct_week ?? 0)}%` }}
+                            />
+                        </div>
+                    </div>
+                </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                     type="button"
