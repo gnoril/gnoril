@@ -538,7 +538,12 @@ export function ResearchPanel({
                     {!brief && tasks.length === 0 && !running && !pendingQuery && (
                         <div className="max-w-xl mx-auto text-center py-16 space-y-3">
                             <FiCompass className="w-8 h-8 mx-auto text-muted-foreground/60" />
-                            <h2 className="text-base font-semibold text-foreground/90">Deep Research Mode</h2>
+                            <div className="inline-flex items-center justify-center gap-2">
+                                <h2 className="text-base font-semibold text-foreground/90">Research Mode</h2>
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wider bg-muted text-muted-foreground border border-border/60">
+                                    Preview
+                                </span>
+                            </div>
                             <p className="text-xs text-muted-foreground leading-relaxed">
                                 Decomposes complex questions into multi-turn sub-agent investigations across your
                                 books, verifies evidence gaps, and synthesizes a cited brief you can refine line by line.
