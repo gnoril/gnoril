@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { PixelGnoril } from '../PixelGnoril';
 import type { Message, ChatSession, TOCItem, Annotation, Note, SearchMode, SelectedSegment } from '@/types';
 import { useTagNavigation } from '@/hooks';
 import { MessageBubble } from './MessageBubble';
@@ -284,7 +285,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                 {messages.length === 0 ? (
                     <div className="flex flex-col items-center justify-center text-foreground/30 text-center p-8 space-y-4 h-full">
-                        <img src="./gnoril.png" alt="Gnoril" className="w-16 h-16 object-contain opacity-80 dark:invert mb-2" />
+                        <PixelGnoril size={68} className="opacity-85 mb-2" title="Gnoril" />
                         <div>
                             <p className="text-sm font-medium text-foreground/50">Start a conversation</p>
                             <p className="text-xs text-foreground/30 mt-1 max-w-[200px]">
