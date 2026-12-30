@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { PixelGnoril } from '../components/PixelGnoril';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
     fetchBooks,
@@ -497,12 +498,7 @@ export function Library() {
             >
                 {/* Logo Area */}
                 <div className={`h-14 flex items-center justify-center ${isSidebarCollapsed ? 'px-0' : 'px-4 gap-2.5'}`}>
-                    <img
-                        src="./gnoril.png"
-                        alt="Gnoril Logo"
-                        className="h-7 w-auto cursor-pointer dark:invert"
-                        onClick={toggleSidebar}
-                    />
+                    <PixelGnoril size={30} onClick={toggleSidebar} title="Gnoril" />
                     {!isSidebarCollapsed && (
                         <h1 className="text-base font-bold tracking-tight">gnoril</h1>
                     )}
