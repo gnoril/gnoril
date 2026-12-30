@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { PixelGnoril } from '../components/PixelGnoril';
 import { useNavigate } from 'react-router-dom';
 import {
     FiBook,
@@ -462,12 +463,7 @@ export function GlobalChatPage() {
             {/* Left App Sidebar */}
             <aside className="w-[clamp(140px,14vw,220px)] border-r border-border bg-background flex flex-col shrink-0">
                 <div className="h-14 flex items-center justify-center px-4 gap-2.5">
-                    <img
-                        src="./gnoril.png"
-                        alt="Gnoril Logo"
-                        className="h-7 w-auto cursor-pointer dark:invert"
-                        onClick={() => navigate('/dashboard')}
-                    />
+                    <PixelGnoril size={30} onClick={() => navigate('/dashboard')} title="Gnoril" />
                     <h1 className="text-base font-bold tracking-tight">gnoril</h1>
                 </div>
 
